@@ -5,6 +5,17 @@ export default {
   theme: {
     extend: {
       colors: {
+        // Paleta v2: tema galaxia, colores sólidos y apagados.
+        void: "#0B0C16",
+        ink: "#ECEAF4",
+        soft: "#B9B6CB",
+        muted: "#A9A6BD",
+        faint: "#8A879F",
+        line: "#262A40",
+        "line-strong": "#343852",
+        sage: "#7BA9A2",
+        lilac: "#A59ED0",
+        mars: "#A8604A",
         slate: {
           50: "#f3f2f7",
           100: "#e8e7ef",
@@ -46,6 +57,8 @@ export default {
         },
       },
       fontFamily: {
+        sans: ["Inter", "system-ui", "sans-serif"],
+        display: ["Sora", "Inter", "system-ui", "sans-serif"],
         mono: ["ui-monospace", "SFMono-Regular", "Menlo", "Monaco", "Consolas", "monospace"],
       },
     },

@@ -1,5 +1,5 @@
-import { WristTabletHUD } from "~/components/WristTabletHUD";
+import { Home } from "~/features/home/Home";
 
 export default function HomePage() {
-  return <WristTabletHUD />;
+  return <Home />;
 }

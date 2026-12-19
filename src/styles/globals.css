@@ -4,16 +4,15 @@
 
 :root {
   color-scheme: dark;
-  --surface-page: #0d0d10;
-  --accent-cyan: #6fd6e0;
+  --surface-page: #0b0c16;
 }
 
 body {
   background-color: var(--surface-page);
-  color: #e8e7ef;
+  color: #eceaf4;
   margin: 0;
   padding: 0;
-  overflow-x: hidden;
+  overflow: hidden;
 }
 
 button,
@@ -22,31 +21,6 @@ input {
   -webkit-tap-highlight-color: transparent;
 }
 
-::selection {
-  color: #0d0d10;
-  background: var(--accent-cyan);
-}
-
-/* Estilos tácticos para el contenedor Leaflet WMTS de NASA Mars Trek */
-.leaflet-container {
-  background-color: #211009 !important;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace !important;
-}
-
-.mars-tactical-div-icon {
-  background: transparent !important;
-  border: none !important;
-}
-
-.leaflet-control-attribution {
-  background: rgba(2, 6, 23, 0.85) !important;
-  color: #94a3b8 !important;
-  font-size: 9px !important;
-  border-top: 1px solid #1e293b;
-  border-left: 1px solid #1e293b;
-  border-top-left-radius: 6px;
-}
-
-.leaflet-control-attribution a {
-  color: #38bdf8 !important;
+button:disabled {
+  cursor: not-allowed;
 }

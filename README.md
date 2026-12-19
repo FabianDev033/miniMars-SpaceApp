@@ -1,3 +1,35 @@
+# MiniMars v2 (rama `v2`)
+
+Reinicio del proyecto como juego / explorador propio, a partir del trabajo del NASA Space Apps.
+Esta rama arranca por el **home**: Marte en 3D ocupando media pantalla, con dos caminos.
+
+- **Explorar:** Marte se acerca hasta dejar el cráter Gale en el centro y aparece el cráter con Mount Sharp.
+- **Jugar:** Marte baja hasta quedar como horizonte y aparece «Salida 1».
+- `Escape` o «Volver» regresan al inicio. Con «reducir movimiento» activado no hay animaciones.
+- Sin WebGL se muestra un Marte fijo en SVG.
+
+```bash
+npm install
+npm run dev        # http://localhost:3000
+npm test           # tests del dominio y del layout
+npm run typecheck
+```
+
+Estructura nueva:
+
+```
+src/domain/geo.ts                 lat/lon → esfera, rotación para poner Gale de frente
+src/features/home/layout.ts       dónde va el planeta en cada fase (función pura, con tests)
+src/features/home/scene/          canvas 3D: Mars (shader procedural), Starfield
+src/features/home/overlay/        interfaz encima del 3D: Hero, ExplorePanel, PlayPanel
+src/features/home/Home.tsx        estado home / explore / play
+```
+
+El Marte es procedural (ruido posterizado en colores sólidos, sin texturas). Más adelante se puede
+cambiar por un mapa de color de NASA/USGS pasado por el mismo estilo.
+
+---
+
 # MiniMars | Mount Sharp Boxwork Sector — Interplanetary Survival & Decision Support System
 
 <p align="center">
