@@ -1,32 +1,41 @@
 # MiniMars v2 (rama `v2`)
 
 Reinicio del proyecto como juego / explorador propio, a partir del trabajo del NASA Space Apps.
-Esta rama arranca por el **home**: Marte en 3D ocupando media pantalla, con dos caminos.
+El home es un Marte 3D en *dotwork* (puntos tipo semitono) que ocupa media pantalla, con dos caminos:
 
-- **Explorar:** Marte se acerca hasta dejar el cráter Gale en el centro y aparece el cráter con Mount Sharp.
-- **Jugar:** Marte baja hasta quedar como horizonte y aparece «Salida 1».
-- `Escape` o «Volver» regresan al inicio. Con «reducir movimiento» activado no hay animaciones.
-- Sin WebGL se muestra un Marte fijo en SVG.
+- **Explorar:** Marte se acerca hasta Gale y aparece el cráter con Mount Sharp. «Entrar al cráter»
+  abre el sector boxwork: mapa de las 4 paradas, foto real, y cada dato marcado como medido,
+  derivado o simulado. Se navega con ← →.
+- **Jugar:** Marte baja hasta quedar como horizonte y aparece «Salida 1». La salida es un roguelite
+  por turnos: elegís entre 2–3 caminos, cada lugar tiene un evento que se resuelve con 2d6 + racha,
+  y tenés que volver con al menos 25 % de oxígeno. Los lugares raros y las tiradas épicas dan fotos
+  reales de Curiosity.
+- `Escape` sube un nivel (en el juego no, para no abandonar una salida sin querer).
+  Con «reducir movimiento» activado no hay animaciones. Sin WebGL se muestra un Marte fijo en SVG.
 
 ```bash
 npm install
 npm run dev        # http://localhost:3000
-npm test           # tests del dominio y del layout
+npm test           # dominio del juego, layout del planeta y geometría
 npm run typecheck
 ```
 
-Estructura nueva:
+Estructura:
 
 ```
 src/domain/geo.ts                 lat/lon → esfera, rotación para poner Gale de frente
+src/domain/game/                  juego puro y serializable: rng, mapa, eventos, motor (con tests)
+src/data/photos.ts                fotos reales por rareza (común / rara / épica)
+src/features/shell/               pantallas y transiciones (home → cráter → explorador, salida → juego)
 src/features/home/layout.ts       dónde va el planeta en cada fase (función pura, con tests)
-src/features/home/scene/          canvas 3D: Mars (shader procedural), Starfield
-src/features/home/overlay/        interfaz encima del 3D: Hero, ExplorePanel, PlayPanel
-src/features/home/Home.tsx        estado home / explore / play
+src/features/home/scene/          canvas 3D: Mars (dotwork + capa de detalle en Gale), Orbit, Starfield
+src/features/home/overlay/        Hero, CraterPanel, LaunchPanel
+src/features/explorer/            sector boxwork con los datos de src/data/boxwork_mission.ts
+src/features/game/                HUD, mapa de la salida, eventos, dados y resultado
+src/features/ui/Button.tsx        botón compartido
 ```
 
-El Marte es procedural (ruido posterizado en colores sólidos, sin texturas). Más adelante se puede
-cambiar por un mapa de color de NASA/USGS pasado por el mismo estilo.
+Pendiente: progresión entre salidas (mejoras de rover y traje), álbum de fotos y guardar partida.
 
 ---
 

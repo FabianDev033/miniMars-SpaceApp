@@ -1,3 +1,5 @@
+import { Button } from "../../ui/Button";
+
 type Props = { onExplore: () => void; onPlay: () => void };
 
 function CompassIcon() {
@@ -23,7 +25,7 @@ function DiceIcon() {
 export function Hero({ onExplore, onPlay }: Props) {
   return (
     <div className="flex h-full flex-col justify-end px-6 pb-10 landscape:justify-center landscape:px-[8.3vw] landscape:pb-0">
-      <div className="pointer-events-auto flex max-w-[560px] flex-col gap-4 landscape:gap-7">
+      <div className="flex max-w-[560px] flex-col gap-4 landscape:gap-7">
         <p className="flex items-center gap-2.5 text-[11px] uppercase tracking-[0.16em] text-muted landscape:text-[13px]">
           <span className="h-2 w-2 rounded-full bg-[#C9806A]" />
           Marte · cráter Gale
@@ -35,22 +37,14 @@ export function Hero({ onExplore, onPlay }: Props) {
           Recorré Marte con los datos reales de Curiosity, o salí a jugar tu propia expedición.
         </p>
         <div className="mt-2 flex flex-col gap-3 landscape:flex-row landscape:gap-4">
-          <button
-            type="button"
-            onClick={onExplore}
-            className="flex h-14 items-center justify-center gap-3 rounded-2xl bg-sage px-7 font-display text-[17px] font-semibold text-void transition-colors hover:bg-[#8BB6AF] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[3px] focus-visible:outline-ink landscape:h-16 landscape:text-lg"
-          >
+          <Button tone="sage" size="lg" onClick={onExplore}>
             <CompassIcon />
             Explorar
-          </button>
-          <button
-            type="button"
-            onClick={onPlay}
-            className="flex h-14 items-center justify-center gap-3 rounded-2xl bg-lilac px-7 font-display text-[17px] font-semibold text-void transition-colors hover:bg-[#B2ACDA] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[3px] focus-visible:outline-ink landscape:h-16 landscape:text-lg"
-          >
+          </Button>
+          <Button tone="lilac" size="lg" onClick={onPlay}>
             <DiceIcon />
             Jugar
-          </button>
+          </Button>
         </div>
       </div>
       <p className="mt-5 text-center text-[11px] text-faint landscape:absolute landscape:bottom-9 landscape:left-[8.3vw] landscape:mt-0 landscape:text-left landscape:text-xs">

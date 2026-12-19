@@ -1,5 +1,5 @@
-import { Home } from "~/features/home/Home";
+import { MiniMarsApp } from "~/features/shell/MiniMarsApp";
 
 export default function HomePage() {
-  return <Home />;
+  return <MiniMarsApp />;
 }
