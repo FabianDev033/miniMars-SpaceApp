@@ -1,0 +1,98 @@
+/**
+ * Terreno del sector boxwork visto desde el casco. Es un raymarch de un campo
+ * de alturas sobre un cuadrado que tapa la pantalla: relieve suave (igual al
+ * de `view.ts`), crestas de boxwork, Mount Sharp y el borde del cráter al
+ * fondo, sombras del sol bajo y polvo hacia el horizonte. Donde no hay datos
+ * (niebla) se tiñe de lila.
+ *
+ * El retro es el mismo del home: canvas a baja resolución + dithering Bayer.
+ */
+
+export const MAX_FOG = 6;
+
+export const terrainVertex = /* glsl */ `
+void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }
+`;
+
+export const terrainFragment = /* glsl */ `
+uniform vec2 uRes;
+uniform vec2 uView;
+uniform vec3 uCam; // cx, horizonte, foco (px CSS)
+uniform float uCamD;
+uniform float uDither;
+uniform vec4 uFog[${MAX_FOG}];
+
+const float CAMH = 0.65, PI = 3.14159265;
+const float BAYER[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
+const vec3 VOID = vec3(0.043, 0.047, 0.086);
+const vec3 LILAC = vec3(0.647, 0.620, 0.816);
+
+float h2(vec2 p){ p = fract(p * vec2(0.3183, 0.3679) + 0.1); p *= 17.0; return fract(p.x * p.y * (p.x + p.y)); }
+float n2(vec2 x){ vec2 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(h2(i), h2(i + vec2(1.0, 0.0)), f.x), mix(h2(i + vec2(0.0, 1.0)), h2(i + vec2(1.0, 1.0)), f.x), f.y); }
+float fbm(vec2 p){ float a = 0.5, s = 0.0; for (int i = 0; i < 4; i++){ s += a * n2(p); p = p * 2.07 + 3.1; a *= 0.5; } return s; }
+vec2 uvOf(vec2 p){ return vec2(p.x / 1.875 + 0.5, p.y / 2.4); }
+float elevS(vec2 p){ vec2 q = uvOf(p); return (0.5 * sin(q.x * 4.1 + q.y * 2.3) + 0.3 * sin(q.x * 9.7 - q.y * 6.1) + 0.2 * sin(q.y * 13.0 + q.x * 2.0)) * 0.075; }
+float crest(vec2 p){ vec2 q = uvOf(p); q += vec2(n2(p * 1.3) - 0.5, n2(p * 1.1 + 5.0) - 0.5) * vec2(0.07, 0.06);
+  float a = abs(sin((q.x * 6.0 + sin(q.y * 3.0) * 0.5) * PI)), b = abs(sin((q.y * 5.0 + q.x * 1.2) * PI));
+  return clamp(smoothstep(0.3, 0.0, a) + smoothstep(0.26, 0.0, b), 0.0, 1.0) * (0.55 + 0.45 * n2(p * 2.0)); }
+float big(vec2 p){ float dm = length(vec2(p.x - 20.0, p.y - 44.0)); float rim = dm - 60.0;
+  return 3.6 * exp(-dm * dm / 100.0) + 0.9 * exp(-dm * dm / 600.0) + 1.8 * exp(-rim * rim / 50.0); }
+float H(vec2 p, float detail){ float h = elevS(p) + big(p) + 0.024 * crest(p);
+  if (detail > 0.0) h += (n2(p * 7.0) - 0.5) * 0.018 + (n2(p * 26.0) - 0.5) * 0.006 + (fbm(p * 0.35) - 0.5) * 0.3 * smoothstep(8.0, 25.0, p.y - uCamD);
+  return h; }
+
+void main(){
+  vec2 px = vec2(gl_FragCoord.x / uRes.x * uView.x, uView.y - gl_FragCoord.y / uRes.y * uView.y);
+  vec3 ro = vec3(0.0, CAMH, uCamD);
+  vec3 rd = vec3((px.x - uCam.x) / uCam.z, -(px.y - uCam.y) / uCam.z, 1.0);
+  float t = 0.3, lt = t; bool hit = false;
+  for (int i = 0; i < 300; i++){
+    vec3 p = ro + rd * t;
+    if (p.y - H(p.xz, 0.0) < 0.0){ hit = true; break; }
+    lt = t; t += max(0.004, t * 0.02);
+    if (t > 130.0 || p.y > 6.0) break;
+  }
+  vec3 col;
+  if (hit){
+    float a = lt, b = t;
+    for (int i = 0; i < 6; i++){ float m = 0.5 * (a + b); vec3 p = ro + rd * m; if (p.y - H(p.xz, 1.0) < 0.0) b = m; else a = m; }
+    t = b; vec3 p = ro + rd * t;
+    float e = 0.004 * max(1.0, t);
+    float hc = H(p.xz, 1.0);
+    vec3 nn = normalize(vec3(hc - H(p.xz + vec2(e, 0.0), 1.0), e, hc - H(p.xz + vec2(0.0, e), 1.0)));
+    vec3 L = normalize(vec3(-0.65, 0.34, 0.55));
+    float lam = max(dot(nn, L), 0.0);
+    float sh = 1.0, st = 0.02; vec3 sp = vec3(p.x, hc + 0.003, p.z);
+    for (int i = 0; i < 18; i++){ vec3 q = sp + L * st; float d = q.y - H(q.xz, 0.0); sh = min(sh, clamp(10.0 * d / st, 0.0, 1.0)); st += 0.03 + st * 0.15; if (st > 3.0) break; }
+    float cr = crest(p.xz) * smoothstep(12.0, 3.0, t);
+    vec3 dark = vec3(0.28, 0.14, 0.10), mid = vec3(0.62, 0.32, 0.20), light = vec3(0.86, 0.56, 0.38);
+    vec3 alb = mix(dark, mid, smoothstep(0.25, 0.75, fbm(p.xz * 1.6)));
+    alb *= 0.78 + 0.4 * n2(p.xz * 11.0);
+    alb = mix(alb, light, cr * 0.8);
+    col = alb * (0.07 + 1.0 * lam * (0.25 + 0.75 * sh));
+    col += LILAC * 0.025 * nn.y;
+    for (int i = 0; i < ${MAX_FOG}; i++){
+      vec2 fd = (p.xz - uFog[i].xy) * vec2(1.0, 1.6);
+      float fk = exp(-dot(fd, fd) / 0.09) * uFog[i].z;
+      col = mix(col, vec3(0.40, 0.38, 0.52), clamp(fk * 0.75, 0.0, 0.75));
+    }
+    float fog = 1.0 - exp(-t * 0.028);
+    col = mix(col, vec3(0.30, 0.17, 0.16), fog * 0.9);
+  } else {
+    float up = clamp((uCam.y + 30.0 - px.y) / (uView.y * 0.29), 0.0, 1.0);
+    col = mix(vec3(0.27, 0.15, 0.15), VOID, pow(up, 0.55));
+    vec2 q0 = px - vec2(uView.x * 0.8, uView.y * 0.13); col += LILAC * 0.08 * exp(-dot(q0, q0) / (uView.y * uView.y * 0.2));
+    float s = h2(floor(px / 1.5) + 7.0);
+    if (s > 0.9975) col += vec3(0.9) * (s - 0.9975) / 0.0025 * up;
+  }
+  col = pow(col, vec3(0.95));
+  if (uDither > 0.0){
+    ivec2 ip = ivec2(mod(gl_FragCoord.xy, 4.0));
+    float bd = (BAYER[ip.y * 4 + ip.x] + 0.5) / 16.0 - 0.5;
+    float lv = mix(64.0, 14.0, uDither);
+    col = floor(col * lv + 0.5 + bd) / lv;
+  }
+  gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+}
+`;
