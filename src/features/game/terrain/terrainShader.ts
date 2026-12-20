@@ -7,6 +7,9 @@
  *
  * La luz depende de la hora del día de la salida (uniforms uSun..., daytime.ts).
  *
+ * Al caer el dado reacciona el suelo de la parada (uBurst): polvo en las caras
+ * malas, onda de escáner que prende las crestas en las buenas.
+ *
  * Con `uTime` pasan sombras de nubes y polvo rasante, así el suelo se ve vivo.
  *
  * El retro es el mismo del home: canvas a baja resolución + dithering Bayer.
@@ -29,6 +32,9 @@ uniform vec4 uFog[${MAX_FOG}];
 // Hora del día (ver daytime.ts).
 uniform vec3 uSun, uSunCol, uAmb, uSkyLo, uGlow, uHaze;
 uniform float uGlowK, uFogK, uStars, uMist;
+// Reacción al dado: x, d, edad (s), tipo (0 nada, 1 polvo, 2 resbalón, 2.6 común, 3 raro, 3.5 épico, 4 legendario).
+uniform vec4 uBurst;
+uniform vec3 uBurstCol;
 
 const float CAMH = 0.65, PI = 3.14159265;
 const float BAYER[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
@@ -41,9 +47,17 @@ float n2(vec2 x){ vec2 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
 float fbm(vec2 p){ float a = 0.5, s = 0.0; for (int i = 0; i < 4; i++){ s += a * n2(p); p = p * 2.07 + 3.1; a *= 0.5; } return s; }
 vec2 uvOf(vec2 p){ return vec2(p.x / 1.875 + 0.5, p.y / 2.4); }
 float elevS(vec2 p){ vec2 q = uvOf(p); return (0.5 * sin(q.x * 4.1 + q.y * 2.3) + 0.3 * sin(q.x * 9.7 - q.y * 6.1) + 0.2 * sin(q.y * 13.0 + q.x * 2.0)) * 0.075; }
-float crest(vec2 p){ vec2 q = uvOf(p); q += vec2(n2(p * 1.3) - 0.5, n2(p * 1.1 + 5.0) - 0.5) * vec2(0.07, 0.06);
-  float a = abs(sin((q.x * 6.0 + sin(q.y * 3.0) * 0.5) * PI)), b = abs(sin((q.y * 5.0 + q.x * 1.2) * PI));
-  return clamp(smoothstep(0.3, 0.0, a) + smoothstep(0.26, 0.0, b), 0.0, 1.0) * (0.55 + 0.45 * n2(p * 2.0)); }
+vec2 h22(vec2 p){ return vec2(h2(p), h2(p + vec2(17.3, 5.1))); }
+float cells(vec2 g){ vec2 i = floor(g), f = fract(g); float d1 = 8.0, d2 = 8.0;
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++){ vec2 o = vec2(x, y); vec2 r = o + 0.1 + h22(i + o) * 0.8 - f; float d = length(r); if (d < d1){ d2 = d1; d1 = d; } else if (d < d2) d2 = d; }
+  return d2 - d1; }
+// Boxwork: celdas irregulares de distintos tamaños, crestas de ancho y alto variables, algunas cortadas, y una red más fina adentro.
+float crest(vec2 p){
+  vec2 w = p + (vec2(n2(p * 1.9), n2(p * 1.9 + 9.0)) - 0.5) * 0.16;
+  float r = smoothstep(0.13 + 0.10 * n2(p * 2.7 + 4.0), 0.0, cells(w / 0.40));
+  r *= (0.45 + 0.55 * n2(p * 2.3)) * smoothstep(0.18, 0.42, n2(p * 0.9 + 3.0) + 0.15);
+  r = max(r, 0.45 * smoothstep(0.12, 0.0, cells(w / 0.17 + 11.0)) * smoothstep(0.35, 0.7, n2(p * 1.4 + 7.0)));
+  return clamp(r, 0.0, 1.0); }
 float big(vec2 p){ float dm = length(vec2(p.x - 20.0, p.y - 44.0)); float rim = dm - 60.0;
   return 3.6 * exp(-dm * dm / 100.0) + 0.9 * exp(-dm * dm / 600.0) + 1.8 * exp(-rim * rim / 50.0); }
 float H(vec2 p, float detail){ float h = elevS(p) + big(p) + 0.024 * crest(p);
@@ -106,6 +120,35 @@ void main(){
     vec2 q0 = px - vec2(uView.x * 0.8, uView.y * 0.13); col += LILAC * 0.08 * exp(-dot(q0, q0) / (uView.y * uView.y * 0.2)) * (1.0 - uGlowK * 0.5);
     float s = h2(floor(px / 1.5) + 7.0);
     if (s > 0.9975) col += vec3(0.9) * (s - 0.9975) / 0.0025 * up * uStars;
+  }
+  // Reacción al dado: polvo que se levanta (caras malas) u onda de escáner (buenas).
+  float age = uBurst.z, kind = uBurst.w;
+  if (kind > 0.5){
+    vec3 bc = vec3(uBurst.x, H(uBurst.xy, 0.0), uBurst.y);
+    vec3 nd = normalize(rd);
+    if (kind < 2.5){
+      float bs = kind < 1.5 ? 1.0 : 0.55;
+      float tm = hit ? t * length(rd) : 200.0;
+      vec3 c = bc + vec3(0.0, 0.05 + age * 0.12 * bs, 0.0);
+      vec3 cp = ro + nd * clamp(dot(c - ro, nd), 0.0, tm);
+      float R = (0.12 + age * 0.55) * bs;
+      float dd = length((cp - c) * vec3(1.0, 1.5, 1.0));
+      float puff = fbm(vec2(atan(cp.x - c.x, cp.z - c.z) * 1.6, (cp.y - c.y) * 6.0) + age * 0.8 + cp.xz * 3.0);
+      float dens = smoothstep(R, R * 0.25, dd) * smoothstep(0.25, 0.75, puff + 0.25) * clamp(1.0 - age / 2.4, 0.0, 1.0) * smoothstep(0.0, 0.08, age);
+      col = mix(col, uHaze * 1.9 + vec3(0.06, 0.03, 0.0), dens * 0.85 * bs);
+    } else if (hit){
+      vec2 hp = (ro + rd * t).xz;
+      float dg = length(hp - uBurst.xy);
+      bool leg = kind > 3.9;
+      float Rr = age * (leg ? 1.9 : 1.35);
+      float fade = clamp(1.0 - age / (leg ? 2.2 : 1.6), 0.0, 1.0);
+      float ring = exp(-pow((dg - Rr) / 0.06, 2.0));
+      float wake = smoothstep(Rr, Rr - 0.6, dg) * step(dg, Rr);
+      float crv = crest(hp);
+      float amp = leg ? 1.0 : (kind > 3.4 ? 0.9 : (kind > 2.9 ? 0.6 : 0.35));
+      col += uBurstCol * amp * fade * (ring * (0.25 + 1.1 * crv) + wake * crv * 0.35 + exp(-dg * dg / 0.01) * exp(-age * 3.0) * 1.5);
+      if (leg) col += uBurstCol * fade * exp(-pow((dg - Rr * 0.6) / 0.05, 2.0)) * crv * 0.6;
+    }
   }
   col = pow(col, vec3(0.95));
   if (uDither > 0.0){

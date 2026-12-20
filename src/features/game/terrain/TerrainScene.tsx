@@ -10,9 +10,12 @@ import type { View } from "./view";
 
 export type FogPatch = { x: number; d: number };
 
-type Props = { view: View; camD: number; fog: FogPatch[]; daytime: Daytime; /** Animar nubes y polvo (apagado con movimiento reducido). */ animate: boolean };
+/** Reacción del suelo al dado. `kind`: 1 polvo, 2 resbalón, 2.6 común, 3 raro, 3.5 épico, 4 legendario. `at`: performance.now() al caer. */
+export type Burst = { x: number; d: number; kind: number; color: string; at: number };
 
-function Ground({ view, camD, fog, daytime, animate }: Props) {
+type Props = { view: View; camD: number; fog: FogPatch[]; daytime: Daytime; burst: Burst | null; /** Animar nubes y polvo (apagado con movimiento reducido). */ animate: boolean };
+
+function Ground({ view, camD, fog, daytime, burst, animate }: Props) {
   const invalidate = useThree((s) => s.invalidate);
   const uniforms = useMemo(
     () => ({
@@ -33,6 +36,8 @@ function Ground({ view, camD, fog, daytime, animate }: Props) {
       uFogK: { value: 0.028 },
       uStars: { value: 1 },
       uMist: { value: 0 },
+      uBurst: { value: new THREE.Vector4() },
+      uBurstCol: { value: new THREE.Color() },
     }),
     [],
   );
@@ -64,10 +69,16 @@ function Ground({ view, camD, fog, daytime, animate }: Props) {
     invalidate();
   }, [daytime, uniforms, invalidate]);
 
+  useEffect(() => {
+    if (burst) uniforms.uBurstCol.value.set(burst.color);
+  }, [burst, uniforms]);
+
   useFrame(({ gl, clock }) => {
     gl.getDrawingBufferSize(buf);
     uniforms.uRes.value.copy(buf);
     if (animate) uniforms.uTime.value = clock.elapsedTime;
+    const age = burst ? (performance.now() - burst.at) / 1000 : 9;
+    uniforms.uBurst.value.set(burst?.x ?? 0, burst?.d ?? 0, age, animate && age < 3 ? burst!.kind : 0);
   });
 
   return (

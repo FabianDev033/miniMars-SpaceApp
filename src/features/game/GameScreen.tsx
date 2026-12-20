@@ -5,7 +5,7 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type RunConfig, type RunState, atBoss, bank as bankRun, canRoll, leaveStop, returnCost, roll as rollRun, summarize } from "~/domain/game/engine";
 import { type Levels, type Progress, type Settled, TRIPS, settle } from "~/domain/game/progress";
-import { FACES, KINDS, REFUGE_REFILL, type StopKind, faceColor } from "~/domain/game/rules";
+import { FACES, KINDS, REFUGE_REFILL, type StopKind, type Tier, faceColor } from "~/domain/game/rules";
 import { PHOTO_POOL } from "~/data/photos";
 import { Dust, type ToastMsg, Toast, burst } from "./Fx";
 import { GameHud } from "./GameHud";
@@ -26,8 +26,11 @@ import { useWalk } from "./useWalk";
 import { daytimeFor } from "./terrain/daytime";
 import "./game.css";
 
+import type { Burst } from "./terrain/TerrainScene";
 const TerrainScene = dynamic(() => import("./terrain/TerrainScene"), { ssr: false });
 
+/** Cómo reacciona el suelo a cada calidad (ver uBurst en terrainShader). */
+const GROUND_KIND: Record<Tier, number> = { malo: 1, comun: 2.6, raro: 3, epico: 3.5, legendario: 4 };
 const ROLL_MS = 1000;
 const TENSE_MS = 2400;
 
@@ -52,6 +55,7 @@ export function GameScreen({ onExit, onHangar, webgl, trip, levels, progress: pr
   const world = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 1440, h: 900 });
   const [rolling, setRolling] = useState<Rolling | null>(null);
+  const [groundFx, setGroundFx] = useState<Burst | null>(null);
   const [photo, setPhoto] = useState<{ id: string; isNew: boolean } | null>(null);
   const [sheet, setSheet] = useState<"help" | "album" | null>(null);
   const [rover, setRover] = useState<{ text: string; mood: Mood }>(() => ({ text: trip === 0 && prog.done.length === 0 ? SAY.start[0]! : `${TRIPS[trip]!.name}. ${TRIPS[trip]!.intro}`, mood: "ok" }));
@@ -182,6 +186,11 @@ export function GameScreen({ onExit, onHangar, webgl, trip, levels, progress: pr
     const { face, shielded, won } = run.roll;
     const f = FACES[face];
     const color = faceColor(face);
+    const at = run.map.nodes[run.at];
+    if (at && !shielded) {
+      const w = nodeWorld(at);
+      setGroundFx({ ...w, kind: face === "boom" ? 1 : face === "oops" ? 2 : GROUND_KIND[f.tier], color, at: performance.now() });
+    }
     const die = root.current?.querySelector(".diebtn") ?? null;
     const boss = atBoss(run);
     if (shielded) {
@@ -201,7 +210,10 @@ export function GameScreen({ onExit, onHangar, webgl, trip, levels, progress: pr
     } else if (face === "boom") {
       flash("shake");
       showToast(boss ? "¡Polvo! −1" : "¡Polvo!", color, "boom");
-    } else if (face === "oops") showToast("−1", color, "bubble");
+    } else if (face === "oops") {
+      flash("shake");
+      showToast("−1", color, "bubble");
+    }
     else if (face === "x2") {
       showToast("×2", color, "star");
       burst(die, color, 24);
@@ -309,7 +321,7 @@ export function GameScreen({ onExit, onHangar, webgl, trip, levels, progress: pr
     <div ref={root} className="mg absolute inset-0 overflow-hidden bg-void">
       <div aria-hidden className="absolute inset-0" style={{ background: "linear-gradient(#0B0C16 0%, #0B0C16 16%, #3A1F1E 28%, #2A1715 28.2%, #140D12 100%)" }} />
       <div ref={world} className="world">
-        {webgl && <TerrainScene view={view} camD={camD} fog={fog} daytime={daytime} animate={!reduceMotion} />}
+        {webgl && <TerrainScene view={view} camD={camD} fog={fog} daytime={daytime} burst={groundFx} animate={!reduceMotion} />}
         <Dust walking={walkingRef} paused={reduceMotion} />
         <div
           aria-hidden
