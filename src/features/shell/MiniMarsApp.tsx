@@ -42,10 +42,10 @@ export function MiniMarsApp() {
 
   useEffect(() => setWebgl(supportsWebGL()), []);
 
-  // En el juego el terreno tapa todo: el planeta deja de dibujarse cuando termina el fundido.
+  // En el juego y en el explorador el terreno tapa todo: el planeta deja de dibujarse cuando termina el fundido.
   const [homeHidden, setHomeHidden] = useState(false);
   useEffect(() => {
-    if (screen !== "game") return setHomeHidden(false);
+    if (screen !== "game" && screen !== "explorer") return setHomeHidden(false);
     const id = window.setTimeout(() => setHomeHidden(true), 1500);
     return () => window.clearTimeout(id);
   }, [screen]);
@@ -129,7 +129,7 @@ export function MiniMarsApp() {
           <motion.div key={screen} className="absolute inset-0" {...motionProps}>
             {screen === "home" && <Hero onExplore={() => go("crater")} onPlay={() => go("launch")} />}
             {screen === "crater" && <CraterPanel onBack={back} onEnter={() => go("explorer")} />}
-            {screen === "explorer" && <Explorer onBack={back} onPlay={() => go("launch")} />}
+            {screen === "explorer" && <Explorer onBack={back} onPlay={() => go("launch")} webgl={webgl === true} />}
             {screen === "launch" && <LaunchPanel onBack={back} onContinue={() => go("game")} />}
             {screen === "game" && <GameScreen onExit={() => go("home")} webgl={webgl === true} />}
           </motion.div>
