@@ -11,6 +11,7 @@ import { Hero } from "../home/overlay/Hero";
 import { LaunchPanel } from "../home/overlay/LaunchPanel";
 import { type AlertKind, ScanAlert } from "../home/overlay/ScanAlert";
 import type { ScanPulse } from "../home/scene/pulse";
+import { HomeMusic } from "./HomeMusic";
 import { ALERT_HOLD_MS, ALERT_LEAD_MS, type Screen, alertFor, dimFor, enterDelay, parentOf, sceneFor } from "./screens";
 
 const HomeScene = dynamic(() => import("../home/scene/HomeScene"), { ssr: false });
@@ -142,6 +143,7 @@ export function MiniMarsApp() {
           </motion.div>
         </AnimatePresence>
 
+        <HomeMusic active={screen !== "game" && screen !== "explorer"} />
         <ScanAlert kind={alert} />
       </main>
     </MotionConfig>
