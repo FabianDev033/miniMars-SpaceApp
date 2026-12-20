@@ -25,9 +25,17 @@ float n2(vec2 x){ vec2 i = floor(x), f = fract(x); f = f*f*(3.-2.*f);
 float fbm(vec2 p){ float a=.5,s=0.; for(int i=0;i<4;i++){ s+=a*n2(p); p=p*2.07+3.1; a*=.5; } return s; }
 vec2 uvOf(vec2 p){ return vec2(p.x/1.875+.5, p.y/2.4); }
 float elevS(vec2 p){ vec2 q = uvOf(p); return (.5*sin(q.x*4.1+q.y*2.3)+.3*sin(q.x*9.7-q.y*6.1)+.2*sin(q.y*13.+q.x*2.))*.075; }
-float crest(vec2 p){ vec2 q = uvOf(p); q += vec2(n2(p*1.3)-.5, n2(p*1.1+5.)-.5)*vec2(.07,.06);
-  float a = abs(sin((q.x*6.+sin(q.y*3.)*.5)*PI)), b = abs(sin((q.y*5.+q.x*1.2)*PI));
-  return clamp(smoothstep(.3,0.,a)+smoothstep(.26,0.,b),0.,1.)*(.55+.45*n2(p*2.)); }
+vec2 h22(vec2 p){ return vec2(h2(p), h2(p + vec2(17.3, 5.1))); }
+float cells(vec2 g){ vec2 i = floor(g), f = fract(g); float d1 = 8.0, d2 = 8.0;
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++){ vec2 o = vec2(x, y); vec2 r = o + 0.1 + h22(i + o) * 0.8 - f; float d = length(r); if (d < d1){ d2 = d1; d1 = d; } else if (d < d2) d2 = d; }
+  return d2 - d1; }
+// Boxwork: celdas irregulares de distintos tamaños, crestas de ancho y alto variables, algunas cortadas, y una red más fina adentro.
+float crest(vec2 p){
+  vec2 w = p + (vec2(n2(p * 1.9), n2(p * 1.9 + 9.0)) - 0.5) * 0.16;
+  float r = smoothstep(0.13 + 0.10 * n2(p * 2.7 + 4.0), 0.0, cells(w / 0.40));
+  r *= (0.45 + 0.55 * n2(p * 2.3)) * smoothstep(0.18, 0.42, n2(p * 0.9 + 3.0) + 0.15);
+  r = max(r, 0.45 * smoothstep(0.12, 0.0, cells(w / 0.17 + 11.0)) * smoothstep(0.35, 0.7, n2(p * 1.4 + 7.0)));
+  return clamp(r, 0.0, 1.0); }
 float big(vec2 p){ float dm = length(vec2(p.x-20.,p.y-44.)); float rim = dm-60.;
   return 3.6*exp(-dm*dm/100.)+.9*exp(-dm*dm/600.)+1.8*exp(-rim*rim/50.); }
 float H(vec2 p, float detail){ float h = elevS(p)+big(p)+.032*crest(p);
