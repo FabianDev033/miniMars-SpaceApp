@@ -43,3 +43,6 @@ export const daytimeFor = (seed: number): Daytime => DAYTIMES[mix(seed, 0x9e37) 
 
 /** Número de sol (día marciano) de la salida, solo para el HUD. */
 export const solFor = (seed: number) => 4790 + (mix(seed, 0x51) % 80);
+
+/** Remolinos de polvo a lo lejos: más o menos 1 de cada 3 salidas. */
+export const devilsFor = (seed: number) => mix(seed, 0xd3) % 3 === 0;

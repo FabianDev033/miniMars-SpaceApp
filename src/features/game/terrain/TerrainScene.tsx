@@ -5,21 +5,25 @@ import { useEffect, useMemo } from "react";
 import * as THREE from "three";
 import { RETRO_DITHER, RETRO_PIXEL } from "../../home/scene/retro";
 import type { Daytime } from "./daytime";
+import { bakeSpots, bakeTile, spotBox } from "./terrainBake";
 import { MAX_FOG, MAX_SPOTS, terrainFragment, terrainVertex } from "./terrainShader";
 import type { View } from "./view";
 
 export type FogPatch = { x: number; d: number };
 
-/** Reacción del suelo al dado. `kind`: 1 polvo, 2 resbalón, 2.6 común, 3 raro, 3.5 épico, 4 legendario. `at`: performance.now() al caer. */
 /** Un lugar del mapa con su tipo de suelo: 1 cresta, 2 ciencia, 3 niebla, 4 refugio, 5 cresta grande. */
 export type Spot = { x: number; d: number; kind: number };
 
+/** Reacción del suelo al dado. `kind`: 1 polvo, 2 resbalón, 2.6 común, 3 raro, 3.5 épico, 4 legendario. `at`: performance.now() al caer. */
 export type Burst = { x: number; d: number; kind: number; color: string; at: number };
 
-type Props = { view: View; camD: number; fog: FogPatch[]; daytime: Daytime; burst: Burst | null; spots: Spot[]; /** Animar nubes y polvo (apagado con movimiento reducido). */ animate: boolean };
+type Props = { view: View; camD: number; fog: FogPatch[]; daytime: Daytime; burst: Burst | null; spots: Spot[]; /** Clima: remolinos y tormenta, de 0 a 1 (se funden solos). */ weather: { devils: number; storm: number }; /** Animar nubes y polvo (apagado con movimiento reducido). */ animate: boolean };
 
-function Ground({ view, camD, fog, daytime, burst, spots, animate }: Props) {
+function Ground({ view, camD, fog, daytime, burst, spots, weather, animate }: Props) {
   const invalidate = useThree((s) => s.invalidate);
+  const gl = useThree((s) => s.gl);
+  const tile = useMemo(() => bakeTile(gl), [gl]);
+  useEffect(() => () => tile.dispose(), [tile]);
   const uniforms = useMemo(
     () => ({
       uRes: { value: new THREE.Vector2(1, 1) },
@@ -41,6 +45,11 @@ function Ground({ view, camD, fog, daytime, burst, spots, animate }: Props) {
       uMist: { value: 0 },
       uBurst: { value: new THREE.Vector4() },
       uSpot: { value: Array.from({ length: MAX_SPOTS }, () => new THREE.Vector4()) },
+      uTile: { value: null as THREE.Texture | null },
+      uSpots: { value: null as THREE.Texture | null },
+      uSpotBox: { value: new THREE.Vector4(0, 0, 1, 1) },
+      uDevils: { value: 0 },
+      uStorm: { value: 0 },
       uBurstCol: { value: new THREE.Color() },
     }),
     [],
@@ -73,6 +82,17 @@ function Ground({ view, camD, fog, daytime, burst, spots, animate }: Props) {
     invalidate();
   }, [daytime, uniforms, invalidate]);
 
+  uniforms.uTile.value = tile.texture;
+
+  useEffect(() => {
+    const box = spotBox(spots);
+    const rt = bakeSpots(gl, spots, box);
+    uniforms.uSpots.value = rt.texture;
+    uniforms.uSpotBox.value.set(box.x0, box.d0, box.w, box.d);
+    invalidate();
+    return () => rt.dispose();
+  }, [gl, spots, uniforms, invalidate]);
+
   useEffect(() => {
     uniforms.uSpot.value.forEach((v, i) => {
       const p = spots[i];
@@ -85,7 +105,10 @@ function Ground({ view, camD, fog, daytime, burst, spots, animate }: Props) {
     if (burst) uniforms.uBurstCol.value.set(burst.color);
   }, [burst, uniforms]);
 
-  useFrame(({ gl, clock }) => {
+  useFrame(({ gl, clock }, dt) => {
+    const k = animate ? Math.min(1, dt * 0.8) : 1;
+    uniforms.uDevils.value += (weather.devils - uniforms.uDevils.value) * k;
+    uniforms.uStorm.value += (weather.storm - uniforms.uStorm.value) * k;
     gl.getDrawingBufferSize(buf);
     uniforms.uRes.value.copy(buf);
     if (animate) uniforms.uTime.value = clock.elapsedTime;

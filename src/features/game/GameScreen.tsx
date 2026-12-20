@@ -23,7 +23,7 @@ import { cameraFor, makeView, nodeWorld } from "./terrain/view";
 import { addPhoto, useProfile } from "./useProfile";
 import { useRun } from "./useRun";
 import { useWalk } from "./useWalk";
-import { daytimeFor } from "./terrain/daytime";
+import { daytimeFor, devilsFor } from "./terrain/daytime";
 import "./game.css";
 
 import type { Burst, Spot } from "./terrain/TerrainScene";
@@ -324,6 +324,9 @@ export function GameScreen({ onExit, onHangar, webgl, trip, levels, progress: pr
   };
 
   const daytime = daytimeFor(run.seed);
+  /* Clima: remolinos en algunas salidas; tormenta en el Paso del viento y, fuerte, frente al jefe. */
+  const storm = atBoss(run) ? 1 : TRIPS[run.trip]?.name === "Paso del viento" ? 0.55 : 0;
+  const weather = useMemo(() => ({ devils: devilsFor(run.seed) ? 1 : 0, storm }), [run.seed, storm]);
   const showStop = run.status === "stop" && !walking;
   const canReturn = run.status === "map" && !walking && run.at !== run.map.baseId;
   const steps = returnCost(run);
@@ -332,7 +335,7 @@ export function GameScreen({ onExit, onHangar, webgl, trip, levels, progress: pr
     <div ref={root} className="mg absolute inset-0 overflow-hidden bg-void">
       <div aria-hidden className="absolute inset-0" style={{ background: "linear-gradient(#0B0C16 0%, #0B0C16 16%, #3A1F1E 28%, #2A1715 28.2%, #140D12 100%)" }} />
       <div ref={world} className="world">
-        {webgl && <TerrainScene view={view} camD={camD} fog={fog} daytime={daytime} burst={groundFx} spots={spots} animate={!reduceMotion} />}
+        {webgl && <TerrainScene view={view} camD={camD} fog={fog} daytime={daytime} burst={groundFx} spots={spots} weather={weather} animate={!reduceMotion} />}
         <Dust walking={walkingRef} paused={reduceMotion} />
         <div
           aria-hidden

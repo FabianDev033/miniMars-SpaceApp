@@ -1,7 +1,8 @@
 "use client";
 
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { type MutableRefObject, useMemo } from "react";
+import { type MutableRefObject, useEffect, useMemo } from "react";
+import { bakeTile } from "../game/terrain/terrainBake";
 import * as THREE from "three";
 import { RETRO_DITHER, RETRO_PIXEL } from "../home/scene/retro";
 import { type Basis, type Orbit, basisFor, stopWorld } from "./sector";
@@ -29,6 +30,9 @@ const KEYS = ["tx", "tz", "dist", "yaw", "pitch"] as const;
 
 function Ground({ state, animate, onFrame }: Props) {
   const size = useThree((s) => s.size);
+  const gl = useThree((s) => s.gl);
+  const tile = useMemo(() => bakeTile(gl), [gl]);
+  useEffect(() => () => tile.dispose(), [tile]);
   const uniforms = useMemo(
     () => ({
       uRes: { value: new THREE.Vector2(1, 1) },
@@ -40,12 +44,14 @@ function Ground({ state, animate, onFrame }: Props) {
       uC: { value: new THREE.Vector3() },
       uDither: { value: RETRO_DITHER },
       uTime: { value: 0 },
+      uTile: { value: null as THREE.Texture | null },
       uSel: { value: -1 },
       uPulse: { value: 9 },
       uS: { value: STOPS.map((s) => new THREE.Vector2(stopWorld(s).x, stopWorld(s).z)) },
     }),
     [],
   );
+  uniforms.uTile.value = tile.texture;
   const buf = useMemo(() => new THREE.Vector2(), []);
 
   useFrame(({ gl, clock }, delta) => {

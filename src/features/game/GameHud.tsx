@@ -1,7 +1,8 @@
 import { type RunState, returnCost, tankOf } from "~/domain/game/engine";
 import { TRIPS } from "~/domain/game/progress";
 import { Icon } from "./icons";
-import { daytimeFor, solFor } from "./terrain/daytime";
+import { daytimeFor, devilsFor, solFor } from "./terrain/daytime";
+import { atBoss } from "~/domain/game/engine";
 
 type Props = {
   run: RunState;
@@ -61,6 +62,7 @@ export function GameHud({ run, previewing, albumCount, albumFresh, sound, onTogg
           MINIMARS · SECTOR BOXWORK
           <span className="mt-1 block text-[11px] text-muted/80">
             SOL {solFor(run.seed)} · {daytimeFor(run.seed).clock} {daytimeFor(run.seed).name.toUpperCase()}
+            {atBoss(run) || TRIPS[run.trip]?.name === "Paso del viento" ? " · TORMENTA" : devilsFor(run.seed) ? " · REMOLINOS" : ""}
           </span>
         </button>
 
