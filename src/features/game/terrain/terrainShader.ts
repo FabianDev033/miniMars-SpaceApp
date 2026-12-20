@@ -24,6 +24,8 @@ import { DOME_K, TILE } from "./terrainBake";
 export const MAX_FOG = 6;
 /** Lugares del mapa con suelo propio (ver `spotKind` en TerrainScene). */
 export const MAX_SPOTS = 16;
+/** Niebla y refugios con efecto propio por pixel (luz, remolino): pocos, para que el loop sea corto. */
+export const MAX_LIT = 6;
 
 export const terrainVertex = /* glsl */ `
 void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }
@@ -43,7 +45,9 @@ uniform float uGlowK, uFogK, uStars, uMist;
 // Reacción al dado: x, d, edad (s), tipo (0 nada, 1 polvo, 2 resbalón, 2.6 común, 3 raro, 3.5 épico, 4 legendario).
 uniform vec4 uBurst;
 // Lugares: x, d, tipo (1 cresta, 2 ciencia, 3 niebla, 4 refugio, 5 cresta grande), 0.
-uniform vec4 uSpot[${MAX_SPOTS}];
+uniform vec4 uSpot[${MAX_LIT}]; // solo niebla (3) y refugio (4); el resto va en la textura de lugares
+// Calidad baja (GPU lenta): menos pasos, sombra corta y sin niebla volumétrica ni remolinos.
+uniform float uLite;
 uniform vec3 uBurstCol;
 uniform sampler2D uTile, uSpots;
 uniform vec4 uSpotBox; // x0, d0, ancho, profundidad
@@ -82,7 +86,7 @@ void main(){
     vec3 p = ro + rd * t;
     float dh = p.y - H(p.xz, 0.0);
     if (dh < 0.0){ hit = true; break; }
-    lt = t; t += max(max(0.004, t * 0.02), dh * 0.4);
+    lt = t; t += max(max(0.004, t * (0.02 + 0.015 * uLite)), dh * 0.4);
     if (t > 130.0 || p.y > 6.0) break;
   }
   vec3 col;
@@ -97,7 +101,8 @@ void main(){
     vec3 nn = normalize(vec3(hc - H(p.xz + vec2(e, 0.0), 1.0), e, hc - H(p.xz + vec2(0.0, e), 1.0)));
     float lam = max(dot(nn, L), 0.0);
     float sh = 1.0, st = 0.02; vec3 sp = vec3(p.x, hc + 0.003, p.z);
-    for (int i = 0; i < 20; i++){ vec3 q = sp + L * st; float d = q.y - H(q.xz, 0.0); sh = min(sh, clamp(10.0 * d / st, 0.0, 1.0)); st += 0.03 + st * 0.15; if (st > 5.0) break; }
+    float sMax = uLite > 0.5 ? 1.2 : 5.0;
+    for (int i = 0; i < 20; i++){ vec3 q = sp + L * st; float d = q.y - H(q.xz, 0.0); sh = min(sh, clamp(10.0 * d / st, 0.0, 1.0)); st += 0.03 + st * 0.15; if (st > sMax) break; }
     vec4 tl = tileAt(p.xz), sm = spotAt(p.xz);
     float cr = tl.r * smoothstep(12.0, 3.0, t);
     vec3 dark = vec3(0.28, 0.14, 0.10), mid = vec3(0.62, 0.32, 0.20), light = vec3(0.86, 0.56, 0.38);
@@ -116,7 +121,8 @@ void main(){
     col = alb * (uAmb * (0.6 + 0.6 * nn.y) + uSunCol * lam * (0.25 + 0.75 * sh));
     col += LILAC * 0.025 * nn.y;
     col += vec3(0.89, 0.79, 0.61) * gr * (0.06 + 0.03 * sin(uTime * 1.5 + p.x * 8.0));
-    for (int i = 0; i < ${MAX_SPOTS}; i++){
+    for (int i = 0; i < ${MAX_LIT}; i++){
+      if (uSpot[i].z < 0.5) break;
       vec2 dv = p.xz - uSpot[i].xy; float r2 = dot(dv, dv);
       if (abs(uSpot[i].z - 4.0) < 0.1){
         col += vec3(0.62, 0.8, 0.77) * (0.25 * exp(-r2 / 0.15) * (0.8 + 0.2 * sin(uTime * 2.0)) + 1.2 * exp(-r2 / 0.0008));
@@ -153,7 +159,8 @@ void main(){
     if (s > 0.9975) col += vec3(0.9) * (s - 0.9975) / 0.0025 * up * uStars;
   }
   // Niebla que se levanta y gira sobre su lugar.
-  for (int i = 0; i < ${MAX_SPOTS}; i++){
+  for (int i = 0; i < ${MAX_LIT}; i++){
+    if (uSpot[i].z < 0.5 || uLite > 0.5) break;
     if (abs(uSpot[i].z - 3.0) > 0.1) continue;
     vec3 nd0 = normalize(rd);
     vec3 c = vec3(uSpot[i].x, 0.15, uSpot[i].y); float tm = hit ? t * length(rd) : 200.0;
@@ -163,7 +170,7 @@ void main(){
     col = mix(col, vec3(0.48, 0.46, 0.62), exp(-dot(dv.xz, dv.xz) / 0.25) * smoothstep(0.4, 0.0, abs(dv.y)) * smoothstep(0.35, 0.8, w) * 0.7);
   }
   // Clima: remolinos de polvo que cruzan a lo lejos y tormenta que baja la visibilidad.
-  if (uDevils > 0.01){
+  if (uDevils > 0.01 && uLite < 0.5){
     vec3 nw = normalize(rd);
     float tm = hit ? t * length(rd) : 300.0;
     for (int i = 0; i < 3; i++){

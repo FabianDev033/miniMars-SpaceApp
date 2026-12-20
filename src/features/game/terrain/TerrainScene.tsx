@@ -1,12 +1,12 @@
 "use client";
 
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { RETRO_DITHER, RETRO_PIXEL } from "../../home/scene/retro";
 import type { Daytime } from "./daytime";
 import { bakeSpots, bakeTile, spotBox } from "./terrainBake";
-import { MAX_FOG, MAX_SPOTS, terrainFragment, terrainVertex } from "./terrainShader";
+import { MAX_FOG, MAX_LIT, terrainFragment, terrainVertex } from "./terrainShader";
 import type { View } from "./view";
 
 export type FogPatch = { x: number; d: number };
@@ -19,7 +19,7 @@ export type Burst = { x: number; d: number; kind: number; color: string; at: num
 
 type Props = { view: View; camD: number; fog: FogPatch[]; daytime: Daytime; burst: Burst | null; spots: Spot[]; /** Clima: remolinos y tormenta, de 0 a 1 (se funden solos). */ weather: { devils: number; storm: number }; /** Animar nubes y polvo (apagado con movimiento reducido). */ animate: boolean };
 
-function Ground({ view, camD, fog, daytime, burst, spots, weather, animate }: Props) {
+function Ground({ view, camD, fog, daytime, burst, spots, weather, animate, lite, onSlow }: Props & GroundExtra) {
   const invalidate = useThree((s) => s.invalidate);
   const gl = useThree((s) => s.gl);
   const tile = useMemo(() => bakeTile(gl), [gl]);
@@ -44,7 +44,8 @@ function Ground({ view, camD, fog, daytime, burst, spots, weather, animate }: Pr
       uStars: { value: 1 },
       uMist: { value: 0 },
       uBurst: { value: new THREE.Vector4() },
-      uSpot: { value: Array.from({ length: MAX_SPOTS }, () => new THREE.Vector4()) },
+      uSpot: { value: Array.from({ length: MAX_LIT }, () => new THREE.Vector4()) },
+      uLite: { value: 0 },
       uTile: { value: null as THREE.Texture | null },
       uSpots: { value: null as THREE.Texture | null },
       uSpotBox: { value: new THREE.Vector4(0, 0, 1, 1) },
@@ -94,8 +95,9 @@ function Ground({ view, camD, fog, daytime, burst, spots, weather, animate }: Pr
   }, [gl, spots, uniforms, invalidate]);
 
   useEffect(() => {
+    const lit = spots.filter((p) => p.kind === 3 || p.kind === 4);
     uniforms.uSpot.value.forEach((v, i) => {
-      const p = spots[i];
+      const p = lit[i];
       v.set(p?.x ?? 0, p?.d ?? 0, p?.kind ?? 0, 0);
     });
     invalidate();
@@ -104,6 +106,23 @@ function Ground({ view, camD, fog, daytime, burst, spots, weather, animate }: Pr
   useEffect(() => {
     if (burst) uniforms.uBurstCol.value.set(burst.color);
   }, [burst, uniforms]);
+
+  uniforms.uLite.value = lite ? 1 : 0;
+  /* Si la GPU no da abasto (cuadros de más de ~45 ms), se avisa una vez para bajar la calidad. */
+  const slow = useRef({ n: 0, bad: 0, done: false });
+  useFrame((_, dt) => {
+    const m = slow.current;
+    if (m.done || !animate) return;
+    m.n++;
+    if (m.n > 20 && dt > 0.045) m.bad++;
+    if (m.n > 20 && m.n % 60 === 0) {
+      if (m.bad > 30) {
+        m.done = true;
+        onSlow();
+      }
+      m.bad = 0;
+    }
+  });
 
   useFrame(({ gl, clock }, dt) => {
     const k = animate ? Math.min(1, dt * 0.8) : 1;
@@ -124,19 +143,47 @@ function Ground({ view, camD, fog, daytime, burst, spots, weather, animate }: Pr
   );
 }
 
-/** El suelo de Marte en 3D, a baja resolución (mismo retro que el home). Con movimiento reducido solo redibuja cuando algo cambia. */
+type GroundExtra = { lite: boolean; onSlow: () => void };
+
+/**
+ * El suelo de Marte en 3D, a baja resolución (mismo retro que el home). Con movimiento reducido solo redibuja cuando algo cambia.
+ *
+ * Si la GPU va lenta baja la calidad (pixel más grande, menos pasos). Si el navegador pierde el contexto WebGL
+ * (pasa en Windows cuando la placa se traba), se vuelve a crear el canvas en calidad baja.
+ */
 export default function TerrainScene(props: Props) {
+  const [lite, setLite] = useState(false);
+  const [gen, setGen] = useState(0);
   return (
     <Canvas
+      key={gen}
+      onCreated={({ gl }) => {
+        const el = gl.domElement;
+        el.addEventListener("webglcontextlost", (e) => {
+          e.preventDefault();
+          console.warn("MiniMars: se perdió el contexto WebGL del terreno; se recrea en calidad baja.");
+          window.setTimeout(() => {
+            setLite(true);
+            setGen((g) => g + 1);
+          }, 300);
+        });
+      }}
       className="!absolute inset-0"
       style={{ imageRendering: "pixelated" }}
       frameloop={props.animate ? "always" : "demand"}
-      dpr={1 / RETRO_PIXEL}
+      dpr={1 / (lite ? RETRO_PIXEL * 1.6 : RETRO_PIXEL)}
       flat
       gl={{ antialias: false }}
       aria-hidden
     >
-      <Ground {...props} />
+      <Ground
+        {...props}
+        lite={lite}
+        onSlow={() => {
+          console.info("MiniMars: el terreno va lento en esta GPU; bajo la calidad.");
+          setLite(true);
+        }}
+      />
     </Canvas>
   );
 }
