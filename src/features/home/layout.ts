@@ -12,9 +12,14 @@ export type PlanetLayout = {
 
 export const isPortrait = (vp: Viewport) => vp.width / vp.height < 1;
 
-/** Radio del planeta en el home: ocupa media pantalla. */
+/** Radio de referencia para el zoom de Explorar (el home viejo, a media pantalla). */
 export function homeRadius(vp: Viewport) {
   return isPortrait(vp) ? vp.width * 0.76 : vp.height * 0.61;
+}
+
+/** Radio del planeta en el home: entra entero, con un poco de aire arriba y abajo. */
+export function homePlanetRadius(vp: Viewport) {
+  return isPortrait(vp) ? vp.width * 0.56 : vp.height * 0.42;
 }
 
 /**
@@ -37,9 +42,10 @@ export function computePlanetLayout(phase: HomePhase, vp: Viewport): PlanetLayou
     return { position: [0, horizonY - radius, 0], radius };
   }
 
-  // Home: escritorio = mitad derecha; celu = arriba al centro.
+  // Home: escritorio = mitad derecha; celu = arriba al centro. Se ve el planeta entero.
+  const hr = homePlanetRadius(vp);
   if (portrait) {
-    return { position: [0, vp.height * 0.3, 0], radius: r };
+    return { position: [0, vp.height * 0.24, 0], radius: hr };
   }
-  return { position: [vp.width * 0.4028, 0, 0], radius: r };
+  return { position: [vp.width * 0.235, 0, 0], radius: hr };
 }
