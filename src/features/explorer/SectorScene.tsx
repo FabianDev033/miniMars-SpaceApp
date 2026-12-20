@@ -1,7 +1,7 @@
 "use client";
 
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { type MutableRefObject, useEffect, useMemo } from "react";
+import { type MutableRefObject, useCallback, useEffect, useMemo } from "react";
 import { bakeTile } from "../game/terrain/terrainBake";
 import * as THREE from "three";
 import { RETRO_DITHER, RETRO_PIXEL } from "../home/scene/retro";
@@ -52,6 +52,14 @@ function Ground({ state, animate, onFrame }: Props) {
     [],
   );
   uniforms.uTile.value = tile.texture;
+  /* r3f copia cada uniform al material ({ ...u }), así que un número que se cambia acá no le llegaría:
+     el material usa directamente este objeto. */
+  const bindUniforms = useCallback(
+    (m: THREE.ShaderMaterial | null) => {
+      if (m) m.uniforms = uniforms;
+    },
+    [uniforms],
+  );
   const buf = useMemo(() => new THREE.Vector2(), []);
 
   useFrame(({ gl, clock }, delta) => {
@@ -79,7 +87,7 @@ function Ground({ state, animate, onFrame }: Props) {
   return (
     <mesh frustumCulled={false}>
       <planeGeometry args={[2, 2]} />
-      <shaderMaterial vertexShader={sectorVertex} fragmentShader={sectorFragment} uniforms={uniforms} depthTest={false} depthWrite={false} />
+      <shaderMaterial ref={bindUniforms} vertexShader={sectorVertex} fragmentShader={sectorFragment} uniforms={uniforms} depthTest={false} depthWrite={false} />
     </mesh>
   );
 }
