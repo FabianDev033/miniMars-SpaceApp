@@ -1,18 +1,83 @@
-/* Shaders del freeroam: globo (como el home) y Gale en heightfield con relieve e imágenes reales. */
+/*
+ * Shaders del freeroam, en dos programas para que cargue rápido:
+ *  - GLOBE_FS: Marte entero (liviano, se ve enseguida).
+ *  - REGION_FS: Gale en heightfield con relieve e imágenes reales (pesado; se compila
+ *    en segundo plano con KHR_parallel_shader_compile). El raymarch usa un tope uniforme
+ *    (uSteps) para que ANGLE/D3D no desenrolle el bucle (en Windows eso puede tardar mucho).
+ */
 export const VS = `#version 300 es
 in vec2 a; void main(){ gl_Position = vec4(a,0.,1.); }`;
 
-export const FS = `#version 300 es
+export const GLOBE_FS = `#version 300 es
 precision highp float;
 out vec4 o;
-uniform vec2 uRes; uniform float uFade, uDither;
+uniform vec2 uRes; uniform float uFade, uDither; uniform int uSteps;
 uniform mat3 uRot; uniform float uD, uTanG, uPxR, uGaleMark; uniform vec3 uGale;
+const vec3 LILAC = vec3(.647,.620,.816), INK = vec3(.925,.918,.957), SAGE = vec3(.482,.663,.635);
+const float BAYER[16] = float[16](0.,8.,2.,10.,12.,4.,14.,6.,3.,11.,1.,9.,15.,7.,13.,5.);
+float sm(float a,float b,float x){ float t = clamp((x-a)/(b-a),0.,1.); return t*t*(3.-2.*t); }
+float hash(vec2 p){ vec3 p3 = fract(vec3(p.xyx)*.1031); p3 += dot(p3, p3.yzx+33.33); return fract((p3.x+p3.y)*p3.z); }
+vec3 stars(vec2 fc){ vec2 g = floor(fc); float s = hash(g*.731+17.);
+  return s > .9965 ? vec3(.55,.55,.7)*(.5+.5*hash(g+3.1)) : vec3(0.); }
+
+vec3 dither(vec3 c, vec2 fc){ ivec2 ip = ivec2(mod(fc,4.)); float bd = (BAYER[ip.y*4+ip.x]+.5)/16.-.5;
+  float lv = mix(64.,14.,uDither); return clamp(floor(c*lv+.5+bd)/lv, 0., 1.); }
+// ---- globo (mismo Marte que el home)
+float h3(vec3 p){ p = fract(p*.3183099+.1); p *= 17.; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
+float n3(vec3 x){ vec3 i = floor(x), f = fract(x); f = f*f*(3.-2.*f);
+  return mix(mix(mix(h3(i),h3(i+vec3(1,0,0)),f.x), mix(h3(i+vec3(0,1,0)),h3(i+vec3(1,1,0)),f.x),f.y),
+             mix(mix(h3(i+vec3(0,0,1)),h3(i+vec3(1,0,1)),f.x), mix(h3(i+vec3(0,1,1)),h3(i+vec3(1,1,1)),f.x),f.y),f.z); }
+float fbm3(vec3 p){ float a = .5, s = 0.; for (int i = 0; i < 6; i++){ s += a*n3(p); p = p*2.03+vec3(1.7,9.2,3.1); a *= .5; } return s; }
+float cr3(vec3 p){ vec3 i = floor(p), f = fract(p); float h = 0.;
+  for (int z = -1; z <= 1; z++) for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++){
+    vec3 g = vec3(x,y,z); if (h3(i+g+3.3) > .55) continue;
+    vec3 of = vec3(h3(i+g), h3(i+g+11.3), h3(i+g+27.1)); float r = .12+.28*h3(i+g+5.7); float d = length(g+of-f)/r;
+    if (d < 1.) h += -.7*(1.-d*d)+.9*sm(.72,1.,d); else if (d < 1.4) h += .25*(1.4-d)/.4; }
+  return h; }
+vec3 globe(vec2 uv, vec2 fc){
+  vec3 ro = vec3(0,0,uD), rd = normalize(vec3(uv.x*uTanG*uRes.x/uRes.y, uv.y*uTanG, -1.));
+  float b = dot(ro,rd), c = dot(ro,ro)-1., disc = b*b-c;
+  vec3 L = normalize(vec3(-.55,.4,.75));
+  if (disc < 0.){
+    vec3 cp = ro - rd*b; float r = length(cp);
+    float lit = clamp(dot(normalize(cp.xy), L.xy)*.6+.55, 0., 1.);
+    return stars(fc) + mix(LILAC, vec3(.85,.48,.34), lit)*exp(-(r-1.)*26.)*.55 + LILAC*exp(-(r-1.)*5.)*.05;
+  }
+  vec3 P = ro + rd*(-b-sqrt(disc)); vec3 n = normalize(P); vec3 q = uRot*n;
+  float h = fbm3(q*2.4)*.55 + cr3(q*5.)*.10 + cr3(q*12.)*.05 + fbm3(q*18.)*.12 + fbm3(q*60.)*.04;
+  float gd = acos(clamp(dot(q,uGale),-1.,1.)); float gk = gd/.03;
+  if (gk < 1.4) h += gk < 1. ? -.55*(1.-gk*gk)+.7*sm(.75,1.,gk)+.45*exp(-gk*gk*18.) : .15*(1.4-gk)/.4;
+  float alb = sm(.32,.72, fbm3(q*1.3+vec3(4.)));
+  vec3 base = mix(vec3(.26,.13,.09), vec3(.66,.34,.21), alb);
+  base = mix(base, vec3(.86,.56,.38), sm(.55,.85,h)*.6);
+  base *= .82+.35*fbm3(q*30.);
+  base = mix(base, vec3(.92,.88,.86), sm(.94,.975, q.y+fbm3(q*6.)*.05));
+  vec2 g = vec2(dFdx(h), dFdy(h))*uPxR*.016; g /= max(1., length(g)*1.4); g *= sm(0.,.2,n.z);
+  vec3 nn = normalize(n - vec3(g,0.));
+  float lam = max(dot(nn,L),0.), term = sm(-.05,.35, dot(n,L));
+  vec3 col = base*(.06+1.05*lam)*(.25+.75*term);
+  float rim = 1.-max(dot(n, -rd),0.);
+  col += vec3(.85,.45,.32)*pow(rim,3.)*.45*(.3+.7*term) + LILAC*pow(rim,5.)*.25;
+  col += INK*exp(-pow((gd-.034)/.0016,2.))*.8*uGaleMark;
+  return col;
+}
+
+void main(){ vec2 fc = gl_FragCoord.xy; o = vec4(dither(globe(fc/uRes*2.-1., fc), fc), 1.); }`;
+
+export const REGION_FS = `#version 300 es
+precision highp float;
+out vec4 o;
+uniform vec2 uRes; uniform float uFade, uDither; uniform int uSteps;
 uniform vec3 uRo, uFw, uRt, uUp; uniform float uTan, uDist, uRelief, uGeo;
 uniform float uProf[33];
 uniform sampler2D uCtx, uHi, uPatch;
 uniform vec4 uCtxB, uHiB, uPB[13];
 uniform float uReal;
 // imágenes reales: b = (x0, x1, y0, y1) en km; fila 0 = norte
+const vec3 LILAC = vec3(.647,.620,.816), INK = vec3(.925,.918,.957), SAGE = vec3(.482,.663,.635);
+const float BAYER[16] = float[16](0.,8.,2.,10.,12.,4.,14.,6.,3.,11.,1.,9.,15.,7.,13.,5.);
+float sm(float a,float b,float x){ float t = clamp((x-a)/(b-a),0.,1.); return t*t*(3.-2.*t); }
+float hash(vec2 p){ vec3 p3 = fract(vec3(p.xyx)*.1031); p3 += dot(p3, p3.yzx+33.33); return fract((p3.x+p3.y)*p3.z); }
 float edgeW(vec2 g, vec4 b, float f){ vec2 uv = vec2((g.x-b.x)/(b.y-b.x), (b.w-g.y)/(b.w-b.z));
   vec2 e = min(uv, 1.-uv); return smoothstep(0., f, min(e.x, e.y)); }
 vec2 uvOf(vec2 g, vec4 b){ return vec2((g.x-b.x)/(b.y-b.x), (b.w-g.y)/(b.w-b.z)); }
@@ -28,10 +93,6 @@ vec4 realColor(vec2 g){
     vec3 s = texture(uPatch, uv).rgb; float l = dot(s, vec3(.3,.5,.2));
     if (l > .012){ c = mix(c, s, wp); w = max(w, wp); } }
   return vec4(c, w); }
-const vec3 LILAC = vec3(.647,.620,.816), INK = vec3(.925,.918,.957), SAGE = vec3(.482,.663,.635);
-const float BAYER[16] = float[16](0.,8.,2.,10.,12.,4.,14.,6.,3.,11.,1.,9.,15.,7.,13.,5.);
-float sm(float a,float b,float x){ float t = clamp((x-a)/(b-a),0.,1.); return t*t*(3.-2.*t); }
-float hash(vec2 p){ vec3 p3 = fract(vec3(p.xyx)*.1031); p3 += dot(p3, p3.yzx+33.33); return fract((p3.x+p3.y)*p3.z); }
 float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p), u = f*f*(3.-2.*f);
   float a = hash(i), b = hash(i+vec2(1,0)), c = hash(i+vec2(0,1)), d = hash(i+vec2(1,1));
   return mix(mix(a,b,u.x), mix(c,d,u.x), u.y); }
@@ -78,46 +139,8 @@ float Yat(vec2 xz, bool det){ vec2 p = vec2(xz.x, -xz.y); float h = elevKm(p); i
 vec3 stars(vec2 fc){ vec2 g = floor(fc); float s = hash(g*.731+17.);
   return s > .9965 ? vec3(.55,.55,.7)*(.5+.5*hash(g+3.1)) : vec3(0.); }
 
-// ---- globo (mismo Marte que el home)
-float h3(vec3 p){ p = fract(p*.3183099+.1); p *= 17.; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
-float n3(vec3 x){ vec3 i = floor(x), f = fract(x); f = f*f*(3.-2.*f);
-  return mix(mix(mix(h3(i),h3(i+vec3(1,0,0)),f.x), mix(h3(i+vec3(0,1,0)),h3(i+vec3(1,1,0)),f.x),f.y),
-             mix(mix(h3(i+vec3(0,0,1)),h3(i+vec3(1,0,1)),f.x), mix(h3(i+vec3(0,1,1)),h3(i+vec3(1,1,1)),f.x),f.y),f.z); }
-float fbm3(vec3 p){ float a = .5, s = 0.; for (int i = 0; i < 6; i++){ s += a*n3(p); p = p*2.03+vec3(1.7,9.2,3.1); a *= .5; } return s; }
-float cr3(vec3 p){ vec3 i = floor(p), f = fract(p); float h = 0.;
-  for (int z = -1; z <= 1; z++) for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++){
-    vec3 g = vec3(x,y,z); if (h3(i+g+3.3) > .55) continue;
-    vec3 of = vec3(h3(i+g), h3(i+g+11.3), h3(i+g+27.1)); float r = .12+.28*h3(i+g+5.7); float d = length(g+of-f)/r;
-    if (d < 1.) h += -.7*(1.-d*d)+.9*sm(.72,1.,d); else if (d < 1.4) h += .25*(1.4-d)/.4; }
-  return h; }
-vec3 globe(vec2 uv, vec2 fc){
-  vec3 ro = vec3(0,0,uD), rd = normalize(vec3(uv.x*uTanG*uRes.x/uRes.y, uv.y*uTanG, -1.));
-  float b = dot(ro,rd), c = dot(ro,ro)-1., disc = b*b-c;
-  vec3 L = normalize(vec3(-.55,.4,.75));
-  if (disc < 0.){
-    vec3 cp = ro - rd*b; float r = length(cp);
-    float lit = clamp(dot(normalize(cp.xy), L.xy)*.6+.55, 0., 1.);
-    return stars(fc) + mix(LILAC, vec3(.85,.48,.34), lit)*exp(-(r-1.)*26.)*.55 + LILAC*exp(-(r-1.)*5.)*.05;
-  }
-  vec3 P = ro + rd*(-b-sqrt(disc)); vec3 n = normalize(P); vec3 q = uRot*n;
-  float h = fbm3(q*2.4)*.55 + cr3(q*5.)*.10 + cr3(q*12.)*.05 + fbm3(q*18.)*.12 + fbm3(q*60.)*.04;
-  float gd = acos(clamp(dot(q,uGale),-1.,1.)); float gk = gd/.03;
-  if (gk < 1.4) h += gk < 1. ? -.55*(1.-gk*gk)+.7*sm(.75,1.,gk)+.45*exp(-gk*gk*18.) : .15*(1.4-gk)/.4;
-  float alb = sm(.32,.72, fbm3(q*1.3+vec3(4.)));
-  vec3 base = mix(vec3(.26,.13,.09), vec3(.66,.34,.21), alb);
-  base = mix(base, vec3(.86,.56,.38), sm(.55,.85,h)*.6);
-  base *= .82+.35*fbm3(q*30.);
-  base = mix(base, vec3(.92,.88,.86), sm(.94,.975, q.y+fbm3(q*6.)*.05));
-  vec2 g = vec2(dFdx(h), dFdy(h))*uPxR*.016; g /= max(1., length(g)*1.4); g *= sm(0.,.2,n.z);
-  vec3 nn = normalize(n - vec3(g,0.));
-  float lam = max(dot(nn,L),0.), term = sm(-.05,.35, dot(n,L));
-  vec3 col = base*(.06+1.05*lam)*(.25+.75*term);
-  float rim = 1.-max(dot(n, -rd),0.);
-  col += vec3(.85,.45,.32)*pow(rim,3.)*.45*(.3+.7*term) + LILAC*pow(rim,5.)*.25;
-  col += INK*exp(-pow((gd-.034)/.0016,2.))*.8*uGaleMark;
-  return col;
-}
-
+vec3 dither(vec3 c, vec2 fc){ ivec2 ip = ivec2(mod(fc,4.)); float bd = (BAYER[ip.y*4+ip.x]+.5)/16.-.5;
+  float lv = mix(64.,14.,uDither); return clamp(floor(c*lv+.5+bd)/lv, 0., 1.); }
 // ---- región (Gale): heightfield con raymarch
 vec3 hyps(float e){ float t = clamp((e+4.6)/5.6, 0., 1.);
   vec3 a = vec3(.18,.23,.36), b = vec3(.37,.56,.58), c = vec3(.73,.65,.49), d = vec3(.91,.89,.93);
@@ -133,7 +156,7 @@ vec3 region(vec2 uv, vec2 fc){
   vec3 sky = stars(fc) + LILAC*.10*exp(-max(rd.y,0.)*14.) + vec3(.06,.05,.09)*(1.-sm(0.,.4,rd.y));
   if (ro.y > top){ if (rd.y >= 0.) return sky; t = (ro.y-top)/(-rd.y); }
   bool hit = false;
-  for (int i = 0; i < 220; i++){
+  for (int i = 0; i < uSteps; i++){
     vec3 p = ro + rd*t; float dh = p.y - Yat(p.xz, det);
     if (dh < .0007*t){ hit = true; break; }
     t += max(dh*.5, .0012*t + .002);
@@ -172,13 +195,4 @@ vec3 region(vec2 uv, vec2 fc){
   return c;
 }
 
-void main(){
-  vec2 fc = gl_FragCoord.xy, uv = fc/uRes*2.-1.;
-  vec3 c;
-  if (uFade <= 0.) c = globe(uv, fc);
-  else if (uFade >= 1.) c = region(uv, fc);
-  else c = mix(globe(uv, fc), region(uv, fc), uFade);
-  ivec2 ip = ivec2(mod(fc,4.)); float bd = (BAYER[ip.y*4+ip.x]+.5)/16.-.5;
-  float lv = mix(64.,14.,uDither); c = floor(c*lv+.5+bd)/lv;
-  o = vec4(clamp(c,0.,1.),1.);
-}`;
+void main(){ vec2 fc = gl_FragCoord.xy; o = vec4(dither(region(fc/uRes*2.-1., fc), fc), uFade); }`;

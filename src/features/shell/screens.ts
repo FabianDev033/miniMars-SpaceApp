@@ -21,7 +21,7 @@ export const sceneFor: Record<Screen, HomePhase> = {
 export const parentOf: Record<Screen, Screen> = {
   home: "home",
   crater: "home",
-  explorer: "crater",
+  explorer: "home",
   launch: "home",
   game: "game",
 };
@@ -46,7 +46,7 @@ export function enterDelay(from: Screen, to: Screen) {
  */
 export function alertFor(from: Screen, to: Screen): "explore" | "play" | null {
   if (from !== "home") return null;
-  if (to === "crater") return "explore";
+  if (to === "crater" || to === "explorer") return "explore";
   if (to === "launch") return "play";
   return null;
 }
