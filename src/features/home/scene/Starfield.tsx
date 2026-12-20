@@ -5,6 +5,7 @@ import { easing } from "maath";
 import { useMemo, useRef } from "react";
 import type * as THREE from "three";
 import type { HomePhase } from "../phase";
+import { RETRO_PIXEL } from "./retro";
 
 /** Generador pseudoaleatorio con semilla: las estrellas quedan siempre iguales. */
 function seeded(seed: number) {
@@ -48,19 +49,20 @@ export function Starfield({ phase, reduceMotion }: Props) {
     }
   });
 
+  // El tamaño se multiplica por el pixelRatio (1 / RETRO_PIXEL): quedan de 1 y 2 pixeles retro.
   return (
     <group ref={group}>
       <points>
         <bufferGeometry>
           <bufferAttribute attach="attributes-position" args={[small, 3]} />
         </bufferGeometry>
-        <pointsMaterial color="#D9D6E8" size={1.5} sizeAttenuation={false} transparent opacity={0.5} depthWrite={false} />
+        <pointsMaterial color="#D9D6E8" size={RETRO_PIXEL} sizeAttenuation={false} transparent opacity={0.5} depthWrite={false} />
       </points>
       <points>
         <bufferGeometry>
           <bufferAttribute attach="attributes-position" args={[big, 3]} />
         </bufferGeometry>
-        <pointsMaterial color="#ECEAF4" size={2.4} sizeAttenuation={false} transparent opacity={0.75} depthWrite={false} />
+        <pointsMaterial color="#ECEAF4" size={RETRO_PIXEL * 2} sizeAttenuation={false} transparent opacity={0.75} depthWrite={false} />
       </points>
     </group>
   );
