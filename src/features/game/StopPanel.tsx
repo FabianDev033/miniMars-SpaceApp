@@ -74,32 +74,35 @@ export function StopPanel({ run, rolling, photoWait, onRoll, onBank, onLeave }: 
   return (
     <section
       aria-label={`Parada: ${kind.name}`}
-      className={`stop card absolute right-7 top-1/2 flex w-[340px] -translate-y-1/2 flex-col items-center gap-3.5 !rounded-[20px] !p-5 ${kind.hidden ? "fog" : ""} ${boss ? "boss" : ""}`}
+      className={`stop card absolute right-7 top-1/2 flex w-[316px] -translate-y-1/2 flex-col gap-3.5 !px-[18px] !pb-4 !pt-[18px] ${kind.hidden ? "fog" : ""} ${boss ? "boss" : ""}`}
     >
-      <h2 className="m-0 flex items-center gap-2.5 font-display text-xl font-semibold">
-        <span className="kind" style={{ "--kc": isGoal(node.kind) ? "#E3C99C" : "#C4BFE6" } as React.CSSProperties}>
-          <Icon name={node.kind} size={22} />
+      <div>
+        <span className="k flex items-center gap-1.5">
+          <span className="kind" style={{ "--kc": isGoal(node.kind) ? "#E3C99C" : "#B9B6CC" } as React.CSSProperties}>
+            <Icon name={node.kind} size={13} />
+          </span>
+          Parada · capa {node.layer}
         </span>
-        {kind.name}
-      </h2>
-      <p className="-mt-2 text-center text-[13px] text-soft">{kind.sub}</p>
+        <h2 className="m-0 mt-1 font-display text-xl font-semibold">{kind.name}</h2>
+      </div>
+      <p className="-mt-1.5 text-[12.5px] leading-snug text-soft">{kind.sub}</p>
       {boss && (
         <div className="flex w-full flex-col gap-1.5" role="meter" aria-label="Tormenta" aria-valuemin={0} aria-valuemax={BOSS_TARGET} aria-valuenow={run.boss ? BOSS_TARGET : run.pot}>
-          <div className="flex justify-between font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
+          <div className="k flex justify-between">
             <span>Tormenta</span>
             <span>{run.boss ? "vencida" : `${run.pot} de ${BOSS_TARGET}`}</span>
           </div>
-          <div className="h-1.5 overflow-hidden rounded-full bg-[#262A40]">
+          <div className="h-1 overflow-hidden rounded-[1px] bg-white/[.1]">
             <i className="block h-full bg-[#E3C99C] transition-[width] duration-500" style={{ width: `${Math.min(100, ((run.boss ? BOSS_TARGET : run.pot) / BOSS_TARGET) * 100)}%` }} />
           </div>
         </div>
       )}
 
-      <div className="flex gap-1.5">
+      <div className="flex justify-between">
         {die.map((f, i) =>
           hidden(i) ? (
-            <span key={i} className="chip lg q" style={{ "--tc": LILAC } as React.CSSProperties} title="Cara sin descubrir">
-              <Icon name="mystery" size={16} />
+            <span key={i} className="chip lg q" title="Cara sin descubrir">
+              <i />
             </span>
           ) : (
             <span
@@ -114,17 +117,17 @@ export function StopPanel({ run, rolling, photoWait, onRoll, onBank, onLeave }: 
         )}
       </div>
 
-      <div className="diewrap" style={glow as React.CSSProperties}>
+      <div className="diewrap self-center" style={glow as React.CSSProperties}>
         <button ref={rollBtn} type="button" onClick={onRoll} disabled={!ready || !firstRoll} aria-label="Tirar el dado" className={`diebtn ${ready && firstRoll ? "idle" : ""}`}>
           <div ref={cube} className={`die ${rolling?.tense ? "slow" : ""}`}>
             {die.map((f, i) =>
               hidden(i) ? (
-                <div key={`q${i}`} className="face q" style={{ transform: `${PLACE[i]} translateZ(52px)`, "--tc": LILAC } as React.CSSProperties}>
-                  <Icon name="mystery" size={48} />
+                <div key={`q${i}`} className="face q" style={{ transform: `${PLACE[i]} translateZ(44px)`, "--tc": LILAC } as React.CSSProperties}>
+                  <span className="h-1.5 w-1.5 rounded-full bg-current" />
                 </div>
               ) : (
-                <div key={`f${i}`} className="face" style={{ transform: `${PLACE[i]} translateZ(52px)`, "--tc": faceColor(f) } as React.CSSProperties}>
-                  <Icon name={f} size={40} />
+                <div key={`f${i}`} className="face" style={{ transform: `${PLACE[i]} translateZ(44px)`, "--tc": faceColor(f) } as React.CSSProperties}>
+                  <Icon name={f} size={32} />
                   {FACES[f].name}
                 </div>
               ),
@@ -133,7 +136,7 @@ export function StopPanel({ run, rolling, photoWait, onRoll, onBank, onLeave }: 
         </button>
       </div>
 
-      <div className="min-h-5">
+      <div className="-mt-2 min-h-[18px] self-center">
         {lastFace && (
           <span key={`${run.rng}`} className="tier" style={{ "--tc": shielded ? "#9FCBC4" : faceColor(last!.face) } as React.CSSProperties}>
             {shielded ? "ESCUDO · POLVO BLOQUEADO" : won ? "TORMENTA VENCIDA" : `${TIERS[lastFace.tier].name.toUpperCase()} · ${lastFace.name}`}
@@ -141,36 +144,37 @@ export function StopPanel({ run, rolling, photoWait, onRoll, onBank, onLeave }: 
         )}
       </div>
 
-      <p key={run.pot} className={`pot ${run.pot ? "bump" : ""} flex min-h-[26px] items-center gap-2 font-display text-[15px] font-semibold text-soft`}>
-        En juego acá
-        <b className={`text-2xl ${boom && run.lost ? "text-[#EE7681] line-through" : "text-[#E3C99C]"}`}>{boom ? run.lost : run.pot}</b>
-        <span className="text-[#E3C99C]">
-          <Icon name="star" />
+      <hr className="m-0 border-0 border-t border-white/[.13]" />
+      <p key={run.pot} className={`pot ${run.pot ? "bump" : ""} m-0 flex min-h-[30px] items-center justify-between`}>
+        <span className="k">En juego acá</span>
+        <span className="flex items-center gap-1.5 text-[#E3C99C]">
+          <b className={`font-display text-[26px] font-semibold leading-none ${boom && run.lost ? "text-[#EE7681] line-through" : ""}`}>{boom ? run.lost : run.pot}</b>
+          <Icon name="star" size={16} />
         </span>
       </p>
 
       {!rolling && !photoWait && !firstRoll && (
-        <div className="flex w-full gap-2.5">
+        <div className="flex w-full gap-2">
           {won ? (
-            <button type="button" autoFocus onClick={onLeave} className="min-h-12 flex-1 rounded-xl border border-[#9FCBC4] bg-[#12292A] font-semibold text-[#DDF0EC] hover:bg-[#173335]">
+            <button type="button" autoFocus onClick={onLeave} className="flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-lg border border-[#9FCBC4] bg-[#9FCBC4] text-[13.5px] font-semibold text-void hover:bg-[#B4DAD4] disabled:opacity-50">
               Seguir
             </button>
           ) : boom && boss ? (
             <>
-              <button type="button" onClick={onRoll} disabled={!ready} className="min-h-12 flex-1 rounded-xl border border-lilac bg-[#171629] font-semibold hover:bg-[#1F1D36]">
+              <button type="button" onClick={onRoll} disabled={!ready} className="min-h-[42px] flex-1 rounded-lg border border-white/[.24] text-[13.5px] font-semibold hover:border-white/50 hover:bg-white/[.04] disabled:opacity-50">
                 Reintentar
               </button>
-              <button ref={bankBtn} type="button" onClick={onLeave} className="min-h-12 flex-1 rounded-xl border border-[#9FCBC4] bg-[#12292A] font-semibold text-[#DDF0EC] hover:bg-[#173335]">
+              <button ref={bankBtn} type="button" onClick={onLeave} className="flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-lg border border-[#9FCBC4] bg-[#9FCBC4] text-[13.5px] font-semibold text-void hover:bg-[#B4DAD4] disabled:opacity-50">
                 Retirarse
               </button>
             </>
           ) : boom ? (
-            <button type="button" onClick={onLeave} className="min-h-12 flex-1 rounded-xl border border-lilac bg-[#171629] font-semibold hover:bg-[#1F1D36]">
+            <button type="button" onClick={onLeave} className="flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-lg border border-[#9FCBC4] bg-[#9FCBC4] text-[13.5px] font-semibold text-void hover:bg-[#B4DAD4] disabled:opacity-50">
               Seguir
             </button>
           ) : (
             <>
-              <button type="button" onClick={onRoll} disabled={!ready} className="min-h-12 flex-1 rounded-xl border border-lilac bg-[#171629] font-semibold hover:bg-[#1F1D36]">
+              <button type="button" onClick={onRoll} disabled={!ready} className="min-h-[42px] flex-1 rounded-lg border border-white/[.24] text-[13.5px] font-semibold hover:border-white/50 hover:bg-white/[.04] disabled:opacity-50">
                 Arriesgar otra
               </button>
               <button
@@ -178,7 +182,7 @@ export function StopPanel({ run, rolling, photoWait, onRoll, onBank, onLeave }: 
                 type="button"
                 onClick={onBank}
                 disabled={!canBank(run)}
-                className="flex min-h-12 flex-1 items-center justify-center gap-2 rounded-xl border border-[#9FCBC4] bg-[#12292A] font-semibold text-[#DDF0EC] hover:bg-[#173335]"
+                className="flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-lg border border-[#9FCBC4] bg-[#9FCBC4] text-[13.5px] font-semibold text-void hover:bg-[#B4DAD4] disabled:opacity-50"
               >
                 {boss ? "Retirarse con" : "Guardar"} {run.pot} <Icon name="star" size={16} />
               </button>
@@ -186,7 +190,7 @@ export function StopPanel({ run, rolling, photoWait, onRoll, onBank, onLeave }: 
           )}
         </div>
       )}
-      <p className="-mt-1 text-center text-xs text-muted">{hint}</p>
+      <p className="-mt-1 text-center text-xs leading-snug text-muted">{hint}</p>
     </section>
   );
 }

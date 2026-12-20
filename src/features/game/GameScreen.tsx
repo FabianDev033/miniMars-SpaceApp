@@ -368,7 +368,7 @@ export function GameScreen({ onExit, onHangar, webgl, trip, levels, progress: pr
             type="button"
             onClick={goBack}
             autoFocus={run.at === run.map.goalId}
-            className={`pointer-events-auto mt-2.5 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border font-semibold ${run.o2 >= steps ? "border-[#9FCBC4] bg-[#12292A] text-[#DDF0EC] hover:bg-[#173335]" : "border-lilac bg-[#171629] hover:bg-[#1F1D36]"}`}
+            className={`pointer-events-auto mt-2.5 flex min-h-10 items-center justify-center gap-2 rounded-lg border px-4 text-[13.5px] font-semibold ${run.o2 >= steps ? "border-[#9FCBC4] bg-[#9FCBC4] text-void hover:bg-[#B4DAD4]" : "border-white/[.24] hover:border-white/50 hover:bg-white/[.04]"}`}
           >
             {run.o2 >= steps ? (
               <>
