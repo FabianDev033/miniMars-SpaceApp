@@ -1,6 +1,7 @@
 import { type RunState, choices, returnCost } from "~/domain/game/engine";
 import type { MapNode } from "~/domain/game/map";
-import { KINDS, type StopKind, faceColor } from "~/domain/game/rules";
+import { isTuned } from "~/domain/game/progress";
+import { KINDS, type StopKind, faceColor, isGoal } from "~/domain/game/rules";
 import { Icon } from "../icons";
 import { type View, type WorldPoint, beaconScale, nodeWorld, pathD, project } from "./view";
 
@@ -64,7 +65,7 @@ export function TerrainOverlay({ view, run, camD, player, walking, progress, onM
   const sharp = project(view, { x: SHARP.x, d: SHARP.d }, camD, SHARP.top);
 
   const tone = (n: MapNode): Tone =>
-    open.has(n.id) ? TONE.open : n.kind === "objetivo" ? TONE.goal : visited.has(n.id) ? TONE.seen : TONE.idle;
+    open.has(n.id) ? TONE.open : isGoal(n.kind) ? TONE.goal : visited.has(n.id) ? TONE.seen : TONE.idle;
 
   return (
     <div className="pointer-events-none absolute inset-0">
@@ -121,7 +122,7 @@ export function TerrainOverlay({ view, run, camD, player, walking, progress, onM
         .map(({ n, p }) => {
           const s = beaconScale(p.depth);
           const kind = KINDS[n.kind as StopKind];
-          const after = run.o2 - 1 - (steps + 1);
+          const after = run.o2 - 1 - returnCost(run, 1);
           const seen = run.seen[n.id] ?? [];
           return (
             <button
@@ -136,11 +137,11 @@ export function TerrainOverlay({ view, run, camD, player, walking, progress, onM
               onFocus={() => onPreview(n.id)}
               onBlur={() => onPreview(null)}
               aria-label={`${kind.name}. Cuesta 1 burbuja. ${kind.sub}${after < 0 ? " Desde ahí no te alcanza para volver." : ""}`}
-              className={`go ${n.kind === "objetivo" ? "goal" : kind.hidden ? "fog" : ""}`}
+              className={`go ${isGoal(n.kind) ? "goal" : kind.hidden ? "fog" : ""}`}
               style={{ left: p.x, top: p.y - 104 * s - 10 }}
             >
               <b className="flex items-center gap-2 font-display text-sm font-semibold">
-                <span className={n.kind === "objetivo" ? "text-[#E3C99C]" : "text-[#C4BFE6]"}>
+                <span className={isGoal(n.kind) ? "text-[#E3C99C]" : "text-[#C4BFE6]"}>
                   <Icon name={n.kind} size={16} />
                 </span>
                 {kind.name}
@@ -156,7 +157,7 @@ export function TerrainOverlay({ view, run, camD, player, walking, progress, onM
                         <Icon name="mystery" size={14} />
                       </span>
                     ) : (
-                      <span key={i} className="chip" style={{ "--tc": faceColor(f) } as React.CSSProperties}>
+                      <span key={i} className={`chip ${isTuned(n.kind, i, run.levels) ? "tuned" : ""}`} style={{ "--tc": faceColor(f) } as React.CSSProperties}>
                         <Icon name={f} size={14} />
                       </span>
                     ),

@@ -1,8 +1,8 @@
 import Image from "next/image";
 import { type ReactNode, useEffect, useState } from "react";
-import { type RunState, summarize } from "~/domain/game/engine";
-import { MIDDLE_LAYERS } from "~/domain/game/map";
-import { MEDALS, MISSION_BONUS, TANK, TIERS } from "~/domain/game/rules";
+import { type RunState, summarize, tankOf } from "~/domain/game/engine";
+import { type Settled, TRIPS } from "~/domain/game/progress";
+import { MEDALS, TIERS } from "~/domain/game/rules";
 import { type MarsPhoto, PHOTO_BY_ID, type Rarity } from "~/data/photos";
 import { Icon, type IconName } from "./icons";
 
@@ -78,11 +78,12 @@ export function PhotoCard({ id, isNew, onClose }: { id: string; isNew: boolean; 
 }
 
 const RULES: [IconName, string, string][] = [
-  ["bubble", "#9FCBC4", `Tenés ${TANK} burbujas de oxígeno. Caminar a una baliza gasta 1, y volver gasta 1 por cada paso que diste.`],
+  ["bubble", "#9FCBC4", "Tenés 10 burbujas de oxígeno (más con el tanque grande). Caminar a una baliza gasta 1, y volver gasta 1 por cada paso que diste."],
   ["star", "#E3C99C", "En cada parada tirás el dado y juntás estrellas. Cada cara tiene su calidad, de común a legendaria, y en rojo las malas."],
   ["boom", "#EE7681", "Podés arriesgar otra tirada. Si sale polvo, perdés lo de esa parada. Si guardás, va a la mochila y no se pierde."],
   ["mystery", "#C4BFE6", "La Niebla tiene un dado tapado: no sabés qué caras tiene hasta que salen. Puede tener ×2… o mucho polvo."],
-  ["objetivo", "#E3C99C", "Llegá a la cresta grande y volvé a la base antes de quedarte sin aire."],
+  ["objetivo", "#E3C99C", "Llegá a la cresta grande y volvé a la base. Así cobrás el premio y se abre la próxima salida."],
+  ["shield", "#9FCBC4", "Lo que traés a la base son créditos para mejorar el traje y el rover en el hangar. Si te rescatan, perdés lo de esa salida."],
 ];
 
 export function HelpSheet({ onClose }: { onClose: () => void }) {
@@ -114,26 +115,35 @@ export function HelpSheet({ onClose }: { onClose: () => void }) {
 }
 
 const END = {
-  mision: { title: "¡Misión cumplida!", text: `Llegaste a la cresta grande y volviste. +${MISSION_BONUS} estrellas de premio.`, rover: "Linda salida. ¿Otra?" },
+  mision: { title: "¡Misión cumplida!", text: "", rover: "Linda salida. ¿Otra?" },
   volviste: { title: "Volviste a la base", text: "", rover: "Linda salida. ¿Otra?" },
   rescatado: { title: "Te tuvieron que rescatar", text: "Se acabó el aire. Las estrellas se pierden, pero las fotos te las quedás.", rover: "Perdón por el remolque. La próxima guardamos antes." },
 };
 
 /** Cierre de la salida: estrellas, medallas y las fotos que trajiste. */
-export function RunResult({ run, record, onAgain, onExit }: { run: RunState; record: number; onAgain: () => void; onExit: () => void }) {
+export function RunResult({ run, settled, onAgain, onHangar }: { run: RunState; settled: Settled | null; onAgain: () => void; onHangar: () => void }) {
   const s = summarize(run);
+  const trip = TRIPS[run.trip]!;
   const copy = END[s.kind];
-  const text = copy.text || (run.bag ? "Sano, salvo y con la mochila cargada." : "Sano y salvo. La mochila vino vacía, pero la próxima sale.");
+  const title = s.kind === "mision" && trip.boss ? "¡Le ganaste a la tormenta!" : copy.title;
+  const text =
+    s.kind === "mision"
+      ? `${trip.boss ? "Venciste a la tormenta de la cima" : "Llegaste a la cresta grande"} y volviste. +${trip.bonus} de premio.`
+      : copy.text || (run.bag ? "Sano, salvo y con la mochila cargada." : "Sano y salvo. La mochila vino vacía, pero la próxima sale.");
+  const medals = MEDALS.map((m) => m + 3 * run.trip);
   const photos = run.photos.map((id) => PHOTO_BY_ID[id]).filter((p) => p !== undefined);
   return (
-    <Sheet label={copy.title}>
-      <h2 className="font-display text-[26px] font-bold">{copy.title}</h2>
+    <Sheet label={title}>
+      <p className="font-mono text-[11px] tracking-[0.14em] text-muted">
+        SALIDA {run.trip + 1} · {trip.name.toUpperCase()}
+      </p>
+      <h2 className="-mt-2 font-display text-[26px] font-bold">{title}</h2>
       <p className="text-soft">{text}</p>
       <p className="flex items-center gap-2.5 font-display text-[44px] font-bold text-[#E3C99C]">
         {s.stars} <Icon name="star" size={40} />
       </p>
-      <div className="flex gap-2" aria-label={`${s.medals} de ${MEDALS.length} medallas`}>
-        {MEDALS.map((m) => (
+      <div className="flex gap-2" aria-label={`${medals.filter((m) => s.stars >= m).length} de ${MEDALS.length} medallas`}>
+        {medals.map((m) => (
           <span key={m} className={s.stars >= m ? "text-[#E3C99C]" : "text-[#343852]"}>
             <Icon name="star" size={34} filled={s.stars >= m} />
           </span>
@@ -151,20 +161,35 @@ export function RunResult({ run, record, onAgain, onExit }: { run: RunState; rec
       <p className="text-[13px] text-soft">
         <span className="mr-1.5 text-faint">Rover:</span>“{copy.rover}”
       </p>
+      {settled && (
+        <p className="text-[14px] text-soft">
+          {s.kind === "rescatado" ? (settled.lost ? `Perdiste ${settled.lost} estrellas de esta salida.` : "No sumaste créditos esta vez.") : `+${settled.gained} créditos de misión.`} Total:{" "}
+          <b className="text-[#E3C99C]">{settled.progress.credits}</b>
+          {settled.unlocked !== null ? (
+            <span className="mt-1 block font-semibold text-ink">
+              Abriste la salida {settled.unlocked + 1}: {TRIPS[settled.unlocked]!.name}
+            </span>
+          ) : s.kind === "volviste" ? (
+            <span className="mt-1 block">Llegá a la cima para abrir la próxima salida.</span>
+          ) : null}
+        </p>
+      )}
       <div className="flex w-full gap-2.5">
-        <button type="button" autoFocus onClick={onAgain} className={safe}>
-          Otra salida
+        <button type="button" onClick={onAgain} className={plain}>
+          Repetir salida
         </button>
-        <button type="button" onClick={onExit} className={plain}>
-          Volver al inicio
+        <button type="button" autoFocus onClick={onHangar} className={safe}>
+          Volver al hangar
         </button>
       </div>
-      <p className="text-xs text-muted">{s.stars > 0 && s.stars >= record ? "¡Nuevo récord!" : `Récord: ${record} estrellas`}</p>
+      {settled && (
+        <p className="text-xs text-muted">{s.kind === "mision" && s.stars > settled.prevBest ? "¡Nuevo récord en esta salida!" : `Récord de esta salida: ${settled.prevBest}`}</p>
+      )}
     </Sheet>
   );
 }
 
-const WHERE = { base: "la base", cresta: "la cresta", ciencia: "la zona de ciencia", niebla: "la niebla", refugio: "el refugio", objetivo: "la cresta grande" } as const;
+const WHERE = { base: "la base", cresta: "la cresta", ciencia: "la zona de ciencia", niebla: "la niebla", refugio: "el refugio", objetivo: "la cresta grande", jefe: "la tormenta" } as const;
 
 /** Al volver a Jugar con una salida a medias: seguirla o empezar otra. */
 export function ResumeSheet({ run, onResume, onFresh }: { run: RunState; onResume: () => void; onFresh: () => void }) {
@@ -178,9 +203,9 @@ export function ResumeSheet({ run, onResume, onFresh }: { run: RunState; onResum
         <span className="mr-1.5 text-faint">Rover:</span>“Te quedé esperando en {where}. Ni me moví, lo juro. ¿Seguimos?”
       </p>
       <div className="grid w-full grid-cols-3 gap-2">
-        <div className={stat} aria-label={`${run.o2} de ${TANK} burbujas`}>
+        <div className={stat} aria-label={`${run.o2} de ${tankOf(run)} burbujas`}>
           <div className="mx-auto grid w-fit grid-cols-5 gap-1 py-1">
-            {Array.from({ length: TANK }, (_, i) => (
+            {Array.from({ length: tankOf(run) }, (_, i) => (
               <span key={i} className={`bb ${i < run.o2 ? "full" : "empty"} !h-3 !w-3`} />
             ))}
           </div>
@@ -194,7 +219,7 @@ export function ResumeSheet({ run, onResume, onFresh }: { run: RunState; onResum
         </div>
         <div className={stat}>
           <b className="block font-display text-xl">
-            {run.path.length - 1} / {MIDDLE_LAYERS + 1}
+            {run.path.length - 1} / {TRIPS[run.trip]!.layers + 1}
           </b>
           <small className="text-xs text-muted">balizas</small>
         </div>

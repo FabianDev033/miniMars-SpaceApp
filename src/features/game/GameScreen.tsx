@@ -3,7 +3,8 @@
 import { useReducedMotion } from "framer-motion";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { type RunConfig, type RunState, bank as bankRun, canRoll, leaveStop, returnCost, roll as rollRun } from "~/domain/game/engine";
+import { type RunConfig, type RunState, atBoss, bank as bankRun, canRoll, leaveStop, returnCost, roll as rollRun, summarize } from "~/domain/game/engine";
+import { type Levels, type Progress, type Settled, TRIPS, settle } from "~/domain/game/progress";
 import { FACES, KINDS, REFUGE_REFILL, type StopKind, faceColor } from "~/domain/game/rules";
 import { PHOTO_POOL } from "~/data/photos";
 import { Dust, type ToastMsg, Toast, burst } from "./Fx";
@@ -30,11 +31,21 @@ const TerrainScene = dynamic(() => import("./terrain/TerrainScene"), { ssr: fals
 const ROLL_MS = 1000;
 const TENSE_MS = 2400;
 
-type Props = { onExit: () => void; webgl: boolean };
+type Props = {
+  onExit: () => void;
+  /** Volver al hangar (al terminar o al descartar una salida guardada). */
+  onHangar: () => void;
+  webgl: boolean;
+  trip: number;
+  levels: Levels;
+  progress: Progress;
+  /** Se cobra la salida terminada. */
+  onSettle: (p: Progress) => void;
+};
 
 /** Una salida vista desde el casco: caminás entre balizas, tirás el dado y decidís si arriesgar o guardar. */
-export function GameScreen({ onExit, webgl }: Props) {
-  const { run, move, roll, bank, leave, goBack, restart, load } = useRun();
+export function GameScreen({ onExit, onHangar, webgl, trip, levels, progress: prog, onSettle }: Props) {
+  const { run, move, roll, bank, leave, goBack, restart, load } = useRun(trip, levels);
   const { profile, ready, update } = useProfile();
   const reduceMotion = useReducedMotion() ?? false;
   const root = useRef<HTMLDivElement>(null);
@@ -43,10 +54,13 @@ export function GameScreen({ onExit, webgl }: Props) {
   const [rolling, setRolling] = useState<Rolling | null>(null);
   const [photo, setPhoto] = useState<{ id: string; isNew: boolean } | null>(null);
   const [sheet, setSheet] = useState<"help" | "album" | null>(null);
-  const [rover, setRover] = useState<{ text: string; mood: Mood }>(() => ({ text: SAY.start[0]!, mood: "ok" }));
+  const [rover, setRover] = useState<{ text: string; mood: Mood }>(() => ({ text: trip === 0 && prog.done.length === 0 ? SAY.start[0]! : `${TRIPS[trip]!.name}. ${TRIPS[trip]!.intro}`, mood: "ok" }));
   const [toast, setToast] = useState<ToastMsg | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
-  const [endRecord, setEndRecord] = useState(0);
+  const [settled, setSettled] = useState<Settled | null>(null);
+  /* Lo que traías antes de un rescate, para decir cuánto se perdió. */
+  const carried = useRef(0);
+  if (run.status !== "rescued") carried.current = run.bag + run.pot;
   const timer = useRef(0);
   /* Salida guardada: se ofrece retomarla; hasta decidir, no se pisa. */
   const [saved, setSaved] = useState<RunState | null>(null);
@@ -144,12 +158,12 @@ export function GameScreen({ onExit, webgl }: Props) {
       if (resumed.current) {
         resumed.current = false;
         say("¡Volviste! Seguimos donde quedamos.", "happy");
-      } else setRover(mapHint(run, "start"));
+      } else setRover(run.trip === 0 && prog.done.length === 0 ? mapHint(run, "start") : { text: `${TRIPS[run.trip]!.name}. ${TRIPS[run.trip]!.intro}`, mood: "ok" });
       return;
     }
     if (prev.at === run.at) return;
     const kind = run.map.nodes[run.at]!.kind;
-    if (run.status === "stop") say(KINDS[kind as StopKind].arrive, kind === "niebla" ? "worry" : "ok");
+    if (run.status === "stop") say(KINDS[kind as StopKind].arrive, kind === "niebla" || kind === "jefe" ? "worry" : "ok");
     else if (kind === "refugio" && run.status === "map") {
       sfx.refill();
       showToast(`+${REFUGE_REFILL}`, "#9FCBC4", "bubble");
@@ -165,15 +179,28 @@ export function GameScreen({ onExit, webgl }: Props) {
     lastRoll.current = run.roll;
     if (run.photos.length < photosSeen.current) photosSeen.current = 0;
     if (!run.roll) return;
-    const { face } = run.roll;
+    const { face, shielded, won } = run.roll;
     const f = FACES[face];
     const color = faceColor(face);
-    sfx.land(f.tier, face);
-    say(pick(SAY[face]), FACE_MOOD[face]);
     const die = root.current?.querySelector(".diebtn") ?? null;
-    if (face === "boom") {
+    const boss = atBoss(run);
+    if (shielded) {
+      sfx.bank();
+      say(pick(SAY.shield), "happy");
+      showToast("Escudo", "#9FCBC4", "shield");
+    } else sfx.land(f.tier, face);
+    if (won) {
+      say(pick(SAY.bosswin), "happy");
+      window.setTimeout(() => sfx.end(true), 300);
       flash("shake");
-      showToast("¡Polvo!", color, "boom");
+      burst(die, "#F6C453", 30);
+      showToast("¡Tormenta vencida!", "#F6C453", "star");
+    } else if (!shielded) say(pick(boss && face === "boom" ? SAY.bossboom : SAY[face]), FACE_MOOD[face]);
+    if (shielded || won) {
+      /* nada más: el escudo paró el polvo o ya se mostró la victoria */
+    } else if (face === "boom") {
+      flash("shake");
+      showToast(boss ? "¡Polvo! −1" : "¡Polvo!", color, "boom");
     } else if (face === "oops") showToast("−1", color, "bubble");
     else if (face === "x2") {
       showToast("×2", color, "star");
@@ -199,12 +226,14 @@ export function GameScreen({ onExit, webgl }: Props) {
   useEffect(() => {
     if (!over || ended.current === run.seed) return;
     ended.current = run.seed;
-    const stars = run.status === "rescued" ? 0 : run.bag + (run.mission ? 3 : 0);
-    setEndRecord(Math.max(profile.record, stars));
-    update((p) => ({ ...p, runs: p.runs + 1, record: Math.max(p.record, stars) }));
+    const sum = summarize(run);
+    const res = settle(prog, run.trip, sum.kind, sum.stars, carried.current);
+    setSettled(res);
+    onSettle(res.progress);
+    update((p) => ({ ...p, runs: p.runs + 1, record: Math.max(p.record, sum.stars) }));
     sfx.end(run.status !== "rescued");
     setRover(run.status === "rescued" ? { text: "Perdón por el remolque. La próxima guardamos antes.", mood: "worry" } : { text: "Linda salida. ¿Otra?", mood: "happy" });
-  }, [over, run, profile.record, update]);
+  }, [over, run, prog, onSettle, update]);
 
   const onRoll = useCallback(() => {
     if (!canRoll(run) || rolling || photo) return;
@@ -263,6 +292,7 @@ export function GameScreen({ onExit, webgl }: Props) {
     clearRun();
     decided.current = true;
     setSaved(null);
+    onHangar();
   };
   const toggleSound = () => {
     const on = !profile.sound;
@@ -326,7 +356,7 @@ export function GameScreen({ onExit, webgl }: Props) {
       </RoverBubble>
 
       {photo && <PhotoCard id={photo.id} isNew={photo.isNew} onClose={() => setPhoto(null)} />}
-      {over && !photo && <RunResult key={run.seed} run={run} record={endRecord} onAgain={onRestart} onExit={onExit} />}
+      {over && !photo && <RunResult key={run.seed} run={run} settled={settled} onAgain={onRestart} onHangar={onHangar} />}
       {sheet === "help" && (
         <HelpSheet
           onClose={() => {

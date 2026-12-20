@@ -9,8 +9,10 @@ import { type Rng, randInt } from "./rng";
 export const TANK = 10;
 /** Burbujas que recarga un refugio. */
 export const REFUGE_REFILL = 3;
-/** Estrellas extra por llegar a la cresta grande y volver. */
+/** Estrellas extra por llegar a la cresta grande y volver (cada salida tiene el suyo, ver `TRIPS`). */
 export const MISSION_BONUS = 3;
+/** Estrellas que hay que juntar en una sola parada para vencer a la tormenta. */
+export const BOSS_TARGET = 8;
 /** Estrellas para cada una de las 3 medallas del final. */
 export const MEDALS = [4, 8, 12] as const;
 
@@ -40,7 +42,9 @@ export const faceColor = (f: Face) => TIERS[FACES[f].tier].color;
 
 export type PhotoRarity = "comun" | "rara" | "epica" | "legendaria";
 
-export type StopKind = "cresta" | "ciencia" | "niebla" | "refugio" | "objetivo";
+export type StopKind = "cresta" | "ciencia" | "niebla" | "refugio" | "objetivo" | "jefe";
+
+export const isGoal = (k: string) => k === "objetivo" || k === "jefe";
 
 export type KindDef = {
   name: string;
@@ -88,6 +92,13 @@ export const KINDS: Record<StopKind, KindDef> = {
     die: ["boom", "star2", "star3", "star3", "photo", "photo"],
     photo: "legendaria",
     arrive: "¡Llegamos a la cresta grande! El dado más lindo de la salida.",
+  },
+  jefe: {
+    name: "La tormenta",
+    sub: `Juntá ${BOSS_TARGET} en esta parada para vencerla. Cada polvo te saca lo de acá y 1 burbuja.`,
+    die: ["boom", "boom", "star2", "star3", "star3", "x2"],
+    photo: "legendaria",
+    arrive: `La tormenta de la cima. Juntá ${BOSS_TARGET} acá y es nuestra. Cada polvo cuesta 1 burbuja.`,
   },
 };
 

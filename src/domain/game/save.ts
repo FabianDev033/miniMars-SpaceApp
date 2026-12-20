@@ -6,7 +6,7 @@ import type { RunState } from "./engine";
  * próxima tirada sale igual que antes de cerrar: no se puede "re-tirar"
  * recargando la página.
  */
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
 
 type SaveFile = { v: number; savedAt: number; run: RunState };
 
@@ -30,7 +30,8 @@ export function parseSave(raw: string | null): { run: RunState; savedAt: number 
     if (file.v !== SAVE_VERSION || !run || typeof run !== "object") return null;
     const nodes = run.map?.nodes;
     if (!nodes || typeof nodes !== "object" || !nodes[run.at] || !nodes[run.map.baseId] || !nodes[run.map.goalId]) return null;
-    if (![run.seed, run.rng, run.o2, run.bag, run.pot, run.lost].every(isNum)) return null;
+    if (![run.seed, run.rng, run.o2, run.bag, run.pot, run.lost, run.trip, run.shield].every(isNum)) return null;
+    if (!run.levels || typeof run.levels !== "object") return null;
     if (!isStrArr(run.path) || !run.path.every((id) => id in nodes) || !isStrArr(run.photos)) return null;
     if (typeof run.seen !== "object" || run.seen === null) return null;
     if (!isResumable(run)) return null;
