@@ -109,9 +109,33 @@ export const sfx = {
       }
       return;
     }
+    sfx.pulse(tier);
     for (let i = 0; i < CHIMES[tier]; i++) tone(NOTES[i]!, 0.32, "triangle", 0.16, i * 0.075);
     if (tier === "legendario") for (let i = 0; i < 6; i++) tone(2093 + i * 260, 0.2, "sine", 0.05, 0.3 + i * 0.05);
     if (tier === "epico") tone(NOTES[4]!, 0.5, "sine", 0.07, 0.24);
+  },
+  /** Pulso del escáner que sale del suelo: uno distinto por calidad; el legendario es un golpe grave y sostenido. */
+  pulse(tier: Exclude<Tier, "malo">) {
+    if (tier === "comun") {
+      tone(330, 0.5, "sine", 0.16, 0, 300);
+      noise(0.3, 0.05, 900, "bandpass", 0, 400);
+    } else if (tier === "raro") {
+      tone(440, 0.55, "sine", 0.16, 0, 410);
+      tone(660, 0.6, "sine", 0.09, 0.18, 620);
+      noise(0.4, 0.05, 1600, "bandpass", 0, 600);
+    } else if (tier === "epico") {
+      tone(220, 0.8, "sine", 0.2, 0, 440);
+      tone(330, 0.8, "triangle", 0.08, 0.05, 660);
+      tone(880, 0.7, "sine", 0.06, 0.25, 990);
+      noise(0.6, 0.06, 400, "bandpass", 0, 3200);
+    } else {
+      tone(55, 1.6, "sine", 0.45, 0, 48);
+      tone(110, 1.4, "triangle", 0.14, 0);
+      tone(165, 1.4, "sine", 0.1, 0.02);
+      tone(220, 1.2, "sine", 0.07, 0.04);
+      noise(0.5, 0.22, 260, "lowpass", 0, 60);
+      tone(55, 1.2, "sine", 0.3, 0.45, 50);
+    }
   },
   step() {
     noise(0.12, 0.22, 240, "lowpass");
