@@ -4,14 +4,15 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo } from "react";
 import * as THREE from "three";
 import { RETRO_DITHER, RETRO_PIXEL } from "../../home/scene/retro";
+import type { Daytime } from "./daytime";
 import { MAX_FOG, terrainFragment, terrainVertex } from "./terrainShader";
 import type { View } from "./view";
 
 export type FogPatch = { x: number; d: number };
 
-type Props = { view: View; camD: number; fog: FogPatch[]; /** Animar nubes y polvo (apagado con movimiento reducido). */ animate: boolean };
+type Props = { view: View; camD: number; fog: FogPatch[]; daytime: Daytime; /** Animar nubes y polvo (apagado con movimiento reducido). */ animate: boolean };
 
-function Ground({ view, camD, fog, animate }: Props) {
+function Ground({ view, camD, fog, daytime, animate }: Props) {
   const invalidate = useThree((s) => s.invalidate);
   const uniforms = useMemo(
     () => ({
@@ -22,6 +23,16 @@ function Ground({ view, camD, fog, animate }: Props) {
       uDither: { value: RETRO_DITHER },
       uTime: { value: 0 },
       uFog: { value: Array.from({ length: MAX_FOG }, () => new THREE.Vector4()) },
+      uSun: { value: new THREE.Vector3() },
+      uSunCol: { value: new THREE.Vector3() },
+      uAmb: { value: new THREE.Vector3() },
+      uSkyLo: { value: new THREE.Vector3() },
+      uGlow: { value: new THREE.Vector3() },
+      uHaze: { value: new THREE.Vector3() },
+      uGlowK: { value: 0 },
+      uFogK: { value: 0.028 },
+      uStars: { value: 1 },
+      uMist: { value: 0 },
     }),
     [],
   );
@@ -37,6 +48,21 @@ function Ground({ view, camD, fog, animate }: Props) {
     });
     invalidate();
   }, [view, camD, fog, uniforms, invalidate]);
+
+  useEffect(() => {
+    const u = uniforms;
+    u.uSun.value.fromArray(daytime.sun);
+    u.uSunCol.value.fromArray(daytime.sunCol);
+    u.uAmb.value.fromArray(daytime.amb);
+    u.uSkyLo.value.fromArray(daytime.skyLo);
+    u.uGlow.value.fromArray(daytime.glow);
+    u.uHaze.value.fromArray(daytime.haze);
+    u.uGlowK.value = daytime.glowK;
+    u.uFogK.value = daytime.fogK;
+    u.uStars.value = daytime.stars;
+    u.uMist.value = daytime.mist;
+    invalidate();
+  }, [daytime, uniforms, invalidate]);
 
   useFrame(({ gl, clock }) => {
     gl.getDrawingBufferSize(buf);

@@ -1,6 +1,7 @@
 import { type RunState, returnCost } from "~/domain/game/engine";
 import { TANK } from "~/domain/game/rules";
 import { Icon } from "./icons";
+import { daytimeFor, solFor } from "./terrain/daytime";
 
 type Props = {
   run: RunState;
@@ -58,6 +59,9 @@ export function GameHud({ run, previewing, albumCount, albumFresh, sound, onTogg
 
         <button type="button" onClick={onExit} className="pointer-events-auto mt-2 rounded px-2 py-1 font-mono text-xs tracking-[0.12em] text-muted hover:text-ink" aria-label="Salir al inicio">
           MINIMARS · SECTOR BOXWORK
+          <span className="mt-1 block text-[11px] text-muted/80">
+            SOL {solFor(run.seed)} · {daytimeFor(run.seed).clock} {daytimeFor(run.seed).name.toUpperCase()}
+          </span>
         </button>
 
         <div className="flex items-center gap-2.5">
