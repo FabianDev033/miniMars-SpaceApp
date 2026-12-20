@@ -18,14 +18,36 @@ type Props = {
   onPreview: (id: string | null) => void;
 };
 
-type Tone = { line: string; ground: string; glow: string; opacity: number };
+type Tone = { c: string; opacity: number };
 
 const TONE = {
-  open: { line: "#C4BFE6", ground: "rgba(165,158,208,.14)", glow: "rgba(165,158,208,.45)", opacity: 1 },
-  goal: { line: "#E3C99C", ground: "transparent", glow: "rgba(227,201,156,.35)", opacity: 1 },
-  seen: { line: "#7BA9A2", ground: "transparent", glow: "transparent", opacity: 0.85 },
-  idle: { line: "#8A8FAD", ground: "transparent", glow: "transparent", opacity: 0.8 },
+  open: { c: "#ECEAF4", opacity: 1 },
+  goal: { c: "#E3C99C", opacity: 0.95 },
+  seen: { c: "#9FCBC4", opacity: 0.8 },
+  idle: { c: "#9A9CB6", opacity: 0.85 },
 } satisfies Record<string, Tone>;
+
+/** Alto de la baliza (del suelo a la punta de la placa) a escala 1. */
+const BEACON_H = 100;
+
+/** Baliza de verdad: trípode apoyado en el suelo, mástil, placa con el ícono y una luz arriba. */
+function Beacon({ kind, tone, open, scale }: { kind: MapNode["kind"]; tone: Tone; open: boolean; scale: number }) {
+  return (
+    <div className="absolute left-0 top-0 origin-top-left" style={{ transform: `scale(${scale})`, color: tone.c }}>
+      <svg className="absolute -left-[30px] -top-[100px] overflow-visible" width="60" height="110" viewBox="-30 -100 60 110" fill="none" aria-hidden>
+        <ellipse cx="0" cy="0" rx="20" ry="5.5" fill="rgba(5,6,12,.45)" />
+        <ellipse className={open ? "bk-breathe" : undefined} cx="0" cy="0" rx="24" ry="6.5" stroke="currentColor" strokeOpacity={open ? 0.9 : 0.45} strokeWidth="1" />
+        <path d="M0 -30L-12 1M0 -30L12 1M0 -30L2 4" stroke="currentColor" strokeOpacity=".75" strokeWidth="1.4" strokeLinecap="round" />
+        <path d="M0 -30V-72" stroke="currentColor" strokeOpacity=".8" strokeWidth="1.6" />
+        <path d="M-4 -30h8" stroke="currentColor" strokeOpacity=".8" strokeWidth="1.6" strokeLinecap="round" />
+      </svg>
+      <span className="bk-plate absolute -left-[13px] -top-[98px] flex h-[26px] w-[26px] items-center justify-center rounded-[4px] border border-current bg-[rgba(9,10,19,.92)]">
+        <Icon name={kind} size={15} />
+      </span>
+      <span className={`absolute -left-[2px] -top-[104px] h-1 w-1 rounded-[1px] bg-current ${open ? "bk-lamp" : "opacity-60"}`} />
+    </div>
+  );
+}
 
 /** Monte Sharp en el shader: centro y altura del pico. */
 const SHARP = { x: 20, d: 44, top: 4.5 };
@@ -78,42 +100,30 @@ export function TerrainOverlay({ view, run, camD, player, walking, progress, onM
       </span>
 
       <svg aria-hidden className="absolute inset-0 h-full w-full" fill="none" strokeLinecap="round" strokeLinejoin="round">
-        <path d={idle} stroke="#8A8FAD" strokeOpacity={0.7} strokeWidth={1.4} strokeDasharray="3 7" />
-        <path d={openD} stroke="#C4BFE6" strokeWidth={2} strokeDasharray="5 7" />
-        <path d={walkedD} stroke="#9FCBC4" strokeWidth={3} />
+        <path d={idle} stroke="#ECEAF4" strokeOpacity={0.3} strokeWidth={1} strokeDasharray="1 6" />
+        <path className="path-flow" d={openD} stroke="#ECEAF4" strokeOpacity={0.8} strokeWidth={1.4} strokeDasharray="4 4" />
+        <path d={walkedD} stroke="#9FCBC4" strokeWidth={2} />
       </svg>
 
       {beacons.map(({ n, p }) => {
         const t = tone(n);
-        const s = beaconScale(p.depth);
         return (
-          <div key={n.id} aria-hidden className="absolute" style={{ left: p.x, top: p.y, opacity: t.opacity }}>
-            <div className="absolute left-0 top-0 origin-top-left" style={{ transform: `scale(${s})` }}>
-              {open.has(n.id) && (
-                <div className="absolute -left-[30px] -top-[10px] h-5 w-[60px] rounded-[50%] border-2 border-[#C4BFE6] motion-safe:animate-ping" />
-              )}
-              <div className="absolute -left-[30px] -top-[10px] h-5 w-[60px] rounded-[50%] border-[1.5px]" style={{ borderColor: t.line, background: t.ground }} />
-              <div className="absolute -left-px -top-16 h-[62px] w-0.5" style={{ background: `linear-gradient(${t.line}, transparent)` }} />
-              <div
-                className="absolute -left-[18px] -top-[100px] flex h-9 w-9 items-center justify-center rounded-full border-[1.5px] bg-[#0B0E17]"
-                style={{ borderColor: t.line, color: t.line, boxShadow: `0 0 18px ${t.glow}` }}
-              >
-                <Icon name={n.kind} size={18} />
-              </div>
-            </div>
+          <div key={n.id} aria-hidden className="absolute" style={{ left: p.x, top: p.y, opacity: open.has(n.id) ? 1 : Math.min(t.opacity, Math.max(0.45, 1.8 / p.depth)) }}>
+            <Beacon kind={n.kind} tone={t} open={open.has(n.id)} scale={beaconScale(p.depth)} />
           </div>
         );
       })}
 
       <div aria-hidden className="absolute" style={{ left: me.x, top: me.y }}>
-        <div className="absolute left-0 top-0 origin-top-left" style={{ transform: `scale(${Math.max(0.5, beaconScale(me.depth))})` }}>
-          <div className="absolute -left-[34px] -top-3 h-6 w-[68px] rounded-[50%] border-[1.5px] border-[#9FCBC4] bg-sage/25" />
-          <div className="absolute -left-px -top-[70px] h-[68px] w-0.5 bg-gradient-to-b from-[#9FCBC4] to-transparent" />
-          <div className="absolute -left-[21px] -top-[112px] flex h-[42px] w-[42px] items-center justify-center rounded-full bg-[#9FCBC4] text-void shadow-[0_0_26px_rgba(159,203,196,.55)]">
-            <svg width="22" height="22" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
-              <path d="M4.5 12a5.5 5.5 0 0 1 11 0v4h-11zM7.5 11.5h5M10 3v3" />
-            </svg>
-          </div>
+        <div className="absolute left-0 top-0 origin-top-left text-[#9FCBC4]" style={{ transform: `scale(${Math.max(0.55, beaconScale(me.depth))})` }}>
+          <svg className="absolute -left-[34px] -top-[60px] overflow-visible" width="68" height="70" viewBox="-34 -60 68 70" fill="none" aria-hidden>
+            <ellipse cx="0" cy="0" rx="26" ry="7" fill="rgba(159,203,196,.12)" stroke="currentColor" strokeWidth="1" />
+            <path d="M-32 0h-6M32 0h6M0 -9v-4M0 9v4" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+            <path d="M0 0V-30" stroke="currentColor" strokeWidth="1.4" />
+          </svg>
+          <span className="absolute -left-[15px] -top-[60px] flex h-[30px] w-[30px] items-center justify-center rounded-[5px] bg-[#9FCBC4] text-void">
+            <Icon name="astro" size={17} />
+          </span>
         </div>
       </div>
 
@@ -138,36 +148,34 @@ export function TerrainOverlay({ view, run, camD, player, walking, progress, onM
               onBlur={() => onPreview(null)}
               aria-label={`${kind.name}. Cuesta 1 burbuja. ${kind.sub}${after < 0 ? " Desde ahí no te alcanza para volver." : ""}`}
               className={`go ${isGoal(n.kind) ? "goal" : kind.hidden ? "fog" : ""}`}
-              style={{ left: p.x, top: p.y - 104 * s - 10 }}
+              style={{ left: p.x, top: p.y - (BEACON_H + 6) * s - 8 }}
             >
-              <b className="flex items-center gap-2 font-display text-sm font-semibold">
-                <span className={isGoal(n.kind) ? "text-[#E3C99C]" : "text-[#C4BFE6]"}>
-                  <Icon name={n.kind} size={16} />
+              <b className="flex items-center gap-[7px] font-display text-[13px] font-semibold">
+                <span className={`flex ${isGoal(n.kind) ? "text-[#E3C99C]" : "text-soft"}`}>
+                  <Icon name={n.kind} size={15} />
                 </span>
                 {kind.name}
-                <span className="ml-auto flex items-center gap-1 font-sans text-xs font-medium text-[#9FCBC4]">
-                  1 <Icon name="bubble" size={14} />
-                </span>
+                <span className="ml-auto pl-3 font-mono text-[11px] font-medium tracking-[0.04em] text-[#9FCBC4]">−1 O₂</span>
               </b>
               {n.die ? (
-                <span className="flex gap-1">
+                <span className="flex gap-[3px]">
                   {n.die.map((f, i) =>
                     kind.hidden && !seen.includes(i) ? (
-                      <span key={i} className="chip q" style={{ "--tc": "#A59ED0" } as React.CSSProperties}>
-                        <Icon name="mystery" size={14} />
+                      <span key={i} className="chip q" title="Cara sin descubrir">
+                        <i />
                       </span>
                     ) : (
                       <span key={i} className={`chip ${isTuned(n.kind, i, run.levels) ? "tuned" : ""}`} style={{ "--tc": faceColor(f) } as React.CSSProperties}>
-                        <Icon name={f} size={14} />
+                        <Icon name={f} size={13} />
                       </span>
                     ),
                   )}
                 </span>
               ) : (
-                <span className="text-xs text-soft">{kind.sub}</span>
+                <span className="text-[11.5px] text-muted">{kind.sub}</span>
               )}
-              {after < 0 && <span className="text-xs text-[#E3A9B6]">Desde ahí no te alcanza para volver</span>}
-              {after === 0 && <span className="text-xs text-[#E3A9B6]">Llegás justo para volver</span>}
+              {after < 0 && <span className="text-[11.5px] text-[#E3A9B6]">Desde ahí no te alcanza para volver</span>}
+              {after === 0 && <span className="text-[11.5px] text-[#E3A9B6]">Llegás justo para volver</span>}
             </button>
           );
         })}
