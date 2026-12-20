@@ -9,7 +9,8 @@ type Action =
   | { type: "bank" }
   | { type: "leave" }
   | { type: "return" }
-  | { type: "restart"; seed: number };
+  | { type: "restart"; seed: number }
+  | { type: "load"; state: RunState };
 
 function reducer(state: RunState, action: Action): RunState {
   switch (action.type) {
@@ -25,6 +26,8 @@ function reducer(state: RunState, action: Action): RunState {
       return returnToBase(state);
     case "restart":
       return startRun(action.seed);
+    case "load":
+      return action.state;
   }
 }
 
@@ -41,5 +44,6 @@ export function useRun() {
     leave: useCallback(() => dispatch({ type: "leave" }), []),
     goBack: useCallback(() => dispatch({ type: "return" }), []),
     restart: useCallback(() => dispatch({ type: "restart", seed: newSeed() }), []),
+    load: useCallback((state: RunState) => dispatch({ type: "load", state }), []),
   };
 }

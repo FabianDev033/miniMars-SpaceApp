@@ -7,6 +7,8 @@ type Props = {
   /** Baliza que se está mirando: se marca la burbuja que gastaría. */
   previewing: boolean;
   albumCount: number;
+  /** Hay fotos nuevas sin mirar. */
+  albumFresh: boolean;
   sound: boolean;
   onToggleSound: () => void;
   onAlbum: () => void;
@@ -26,7 +28,7 @@ export function bubbleStates(o2: number, steps: number, previewing: boolean) {
 }
 
 /** HUD del casco: oxígeno en burbujas, estrellas en la mochila, álbum, sonido y ayuda. */
-export function GameHud({ run, previewing, albumCount, sound, onToggleSound, onAlbum, onHelp, onExit }: Props) {
+export function GameHud({ run, previewing, albumCount, albumFresh, sound, onToggleSound, onAlbum, onHelp, onExit }: Props) {
   const steps = returnCost(run);
   const left = run.o2 - steps;
   const label = steps === 0 ? `${run.o2} burbujas` : left >= 0 ? `volver cuesta ${steps} · te sobran ${left}` : `te faltan ${-left} para volver`;
@@ -66,9 +68,10 @@ export function GameHud({ run, previewing, albumCount, sound, onToggleSound, onA
               <small className="block font-sans text-xs font-normal text-muted">en la mochila</small>
             </div>
           </div>
-          <button type="button" onClick={onAlbum} className={iconBtn} aria-label={`Álbum, ${albumCount} fotos`}>
+          <button type="button" onClick={onAlbum} className={`${iconBtn} relative`} aria-label={`Álbum, ${albumCount} fotos${albumFresh ? ", hay nuevas" : ""}`}>
             <Icon name="photo" />
             {albumCount}
+            {albumFresh && <span aria-hidden className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-[#9FCBC4]" />}
           </button>
           <button type="button" onClick={onToggleSound} className={iconBtn} aria-label={sound ? "Silenciar" : "Activar sonido"}>
             <Icon name={sound ? "soundOn" : "soundOff"} />

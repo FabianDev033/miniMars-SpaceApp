@@ -3,7 +3,7 @@
 import { useReducedMotion } from "framer-motion";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { type RunConfig, bank as bankRun, canRoll, leaveStop, returnCost, roll as rollRun } from "~/domain/game/engine";
+import { type RunConfig, type RunState, bank as bankRun, canRoll, leaveStop, returnCost, roll as rollRun } from "~/domain/game/engine";
 import { FACES, KINDS, REFUGE_REFILL, type StopKind, faceColor } from "~/domain/game/rules";
 import { PHOTO_POOL } from "~/data/photos";
 import { Dust, type ToastMsg, Toast, burst } from "./Fx";
@@ -11,13 +11,15 @@ import { GameHud } from "./GameHud";
 import { FACE_MOOD, type Mood, SAY, mapHint, pick } from "./hints";
 import { Icon } from "./icons";
 import { RoverBubble } from "./RoverBubble";
-import { AlbumSheet, HelpSheet, PhotoCard, RunResult } from "./Sheets";
+import { clearRun, loadRun, storeRun } from "./savedRun";
+import { Album } from "./Album";
+import { HelpSheet, PhotoCard, ResumeSheet, RunResult } from "./Sheets";
 import { type Rolling, StopPanel } from "./StopPanel";
 import { sfx } from "./sfx";
 import { TerrainOverlay } from "./terrain/TerrainOverlay";
 import { MAX_FOG } from "./terrain/terrainShader";
 import { cameraFor, makeView, nodeWorld } from "./terrain/view";
-import { useProfile } from "./useProfile";
+import { addPhoto, useProfile } from "./useProfile";
 import { useRun } from "./useRun";
 import { useWalk } from "./useWalk";
 import "./game.css";
@@ -31,7 +33,7 @@ type Props = { onExit: () => void; webgl: boolean };
 
 /** Una salida vista desde el casco: caminás entre balizas, tirás el dado y decidís si arriesgar o guardar. */
 export function GameScreen({ onExit, webgl }: Props) {
-  const { run, move, roll, bank, leave, goBack, restart } = useRun();
+  const { run, move, roll, bank, leave, goBack, restart, load } = useRun();
   const { profile, ready, update } = useProfile();
   const reduceMotion = useReducedMotion() ?? false;
   const root = useRef<HTMLDivElement>(null);
@@ -45,6 +47,10 @@ export function GameScreen({ onExit, webgl }: Props) {
   const [preview, setPreview] = useState<string | null>(null);
   const [endRecord, setEndRecord] = useState(0);
   const timer = useRef(0);
+  /* Salida guardada: se ofrece retomarla; hasta decidir, no se pisa. */
+  const [saved, setSaved] = useState<RunState | null>(null);
+  const decided = useRef(false);
+  const resumed = useRef(false);
 
   const say = (text: string, mood: Mood = "ok") => setRover({ text, mood });
   const showToast = (text: string, color: string, icon?: ToastMsg["icon"]) => setToast({ id: Date.now() + Math.random(), text, color, icon });
@@ -67,6 +73,17 @@ export function GameScreen({ onExit, webgl }: Props) {
   }, []);
 
   useEffect(() => () => window.clearTimeout(timer.current), []);
+
+  useEffect(() => {
+    const s = loadRun();
+    if (s) setSaved(s.run);
+    else decided.current = true;
+  }, []);
+
+  /* Cada cambio de la salida queda guardado; al terminar, se borra. */
+  useEffect(() => {
+    if (decided.current) storeRun(run);
+  }, [run]);
 
   useEffect(() => {
     if (ready && !profile.seenHelp) setSheet("help");
@@ -123,7 +140,10 @@ export function GameScreen({ onExit, webgl }: Props) {
     const prev = arrived.current;
     arrived.current = { seed: run.seed, at: run.at };
     if (prev.seed !== run.seed) {
-      setRover(mapHint(run, "start"));
+      if (resumed.current) {
+        resumed.current = false;
+        say("¡Volviste! Seguimos donde quedamos.", "happy");
+      } else setRover(mapHint(run, "start"));
       return;
     }
     if (prev.at === run.at) return;
@@ -165,7 +185,7 @@ export function GameScreen({ onExit, webgl }: Props) {
       const id = run.photos[run.photos.length - 1]!;
       photosSeen.current = run.photos.length;
       const isNew = !profile.album.includes(id);
-      if (isNew) update((p) => ({ ...p, album: [...p.album, id] }));
+      update((p) => addPhoto(p, id));
       window.setTimeout(() => {
         sfx.flip();
         setPhoto({ id, isNew });
@@ -180,7 +200,7 @@ export function GameScreen({ onExit, webgl }: Props) {
     ended.current = run.seed;
     const stars = run.status === "rescued" ? 0 : run.bag + (run.mission ? 3 : 0);
     setEndRecord(Math.max(profile.record, stars));
-    if (stars > profile.record) update((p) => ({ ...p, record: stars }));
+    update((p) => ({ ...p, runs: p.runs + 1, record: Math.max(p.record, stars) }));
     sfx.end(run.status !== "rescued");
     setRover(run.status === "rescued" ? { text: "Perdón por el remolque. La próxima guardamos antes.", mood: "worry" } : { text: "Linda salida. ¿Otra?", mood: "happy" });
   }, [over, run, profile.record, update]);
@@ -229,6 +249,20 @@ export function GameScreen({ onExit, webgl }: Props) {
     setPhoto(null);
     restart();
   };
+  const onResume = () => {
+    if (!saved) return;
+    lastRoll.current = saved.roll;
+    photosSeen.current = saved.photos.length;
+    resumed.current = true;
+    decided.current = true;
+    setSaved(null);
+    load(saved);
+  };
+  const onFresh = () => {
+    clearRun();
+    decided.current = true;
+    setSaved(null);
+  };
   const toggleSound = () => {
     const on = !profile.sound;
     update((p) => ({ ...p, sound: on }));
@@ -258,6 +292,7 @@ export function GameScreen({ onExit, webgl }: Props) {
         run={run}
         previewing={preview !== null && run.status === "map"}
         albumCount={profile.album.length}
+        albumFresh={profile.fresh.length > 0}
         sound={profile.sound}
         onToggleSound={toggleSound}
         onAlbum={() => setSheet("album")}
@@ -298,7 +333,8 @@ export function GameScreen({ onExit, webgl }: Props) {
           }}
         />
       )}
-      {sheet === "album" && <AlbumSheet owned={profile.album} onClose={() => setSheet(null)} />}
+      {saved && sheet === null && <ResumeSheet run={saved} onResume={onResume} onFresh={onFresh} />}
+      {sheet === "album" && <Album profile={profile} onSeen={(id) => update((p) => ({ ...p, fresh: p.fresh.filter((f) => f !== id) }))} onClose={() => setSheet(null)} />}
     </div>
   );
 }
