@@ -1,7 +1,7 @@
 // @ts-nocheck -- motor imperativo portado tal cual del boceto (canvas WebGL2 + marcadores HTML).
 import ROUTE_DATA from "~/data/curiosity_route.json";
 import REAL_META from "./realMeta.json";
-import { FS, VS } from "./shader";
+import { GLOBE_FS, REGION_FS, VS } from "./shader";
 import { MARKUP } from "./markup";
 
 export type FreeroamOptions = { reduceMotion: boolean; onBack: () => void; onSector: () => void; start?: 'globe' | 'route' };
@@ -84,18 +84,36 @@ const worldY = (x, y) => (elevKm(x,y) + BASE)*E;
 // ---- WebGL
 const cv = $('gl'), gl = cv.getContext('webgl2', {antialias:false});
 if (!gl) return () => {};
-function sh(type, src){ const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
-  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(s)); return s; }
-const prog = gl.createProgram();
-gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(prog);
-if (!gl.getProgramParameter(prog, gl.LINK_STATUS)){ console.error(gl.getProgramInfoLog(prog)); return () => {}; }
-gl.useProgram(prog);
+// Dos programas: el globo compila enseguida; el terreno (pesado) en segundo plano.
+const par = gl.getExtension('KHR_parallel_shader_compile');
+function sh(type, src){ const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; }
+function program(fs){ const p = gl.createProgram(); gl.attachShader(p, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, fs));
+  gl.bindAttribLocation(p, 0, 'a'); gl.linkProgram(p); return p; }
+const pG = program(GLOBE_FS);
+if (!gl.getProgramParameter(pG, gl.LINK_STATUS)){ console.error(gl.getProgramInfoLog(pG)); return () => {}; }
+let pR = null, regionReady = false, regionFailed = false, regionStarted = false;
+const regionWaiters = [];
+function startRegion(){ if (regionStarted) return; regionStarted = true; pR = program(REGION_FS); }
+function pollRegion(){
+  if (!pR || regionReady || regionFailed) return;
+  if (par && !gl.getProgramParameter(pR, par.COMPLETION_STATUS_KHR)) return;
+  if (!gl.getProgramParameter(pR, gl.LINK_STATUS)){ regionFailed = true; console.error(gl.getProgramInfoLog(pR)); regionWaiters.splice(0).forEach(f => f()); return; }
+  regionReady = true; LOC.set(pR, {});
+  for (const k in VALS) applyUni(pR, k);
+  regionWaiters.splice(0).forEach(f => f()); dirty = true;
+}
+const whenRegion = () => regionReady ? Promise.resolve() : new Promise(r => regionWaiters.push(r));
+// Uniforms: se guardan y se aplican a cada programa listo (el del terreno puede llegar después).
+const LOC = new Map([[pG, {}]]), VALS = {};
+function loc(p, n){ const m = LOC.get(p); if (!(n in m)) m[n] = gl.getUniformLocation(p, n); return m[n]; }
+function applyUni(p, n){ const l = loc(p, n); if (!l) return; const [fn, args] = VALS[n]; gl.useProgram(p); gl[fn](l, ...args); }
+function uni(fn, n, ...args){ VALS[n] = [fn, args]; for (const p of LOC.keys()) applyUni(p, n); }
 const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
 gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1,3,-1,-1,3]), gl.STATIC_DRAW);
-const al = gl.getAttribLocation(prog, 'a'); gl.enableVertexAttribArray(al); gl.vertexAttribPointer(al, 2, gl.FLOAT, false, 0, 0);
-const U = {}; ['uRes','uFade','uDither','uRot','uD','uTanG','uPxR','uGaleMark','uGale','uRo','uFw','uRt','uUp','uTan','uDist','uRelief','uGeo','uProf','uCtx','uHi','uPatch','uCtxB','uHiB','uPB','uReal','uDem','uDemB','uDemN','uDemOn'].forEach(n => U[n] = gl.getUniformLocation(prog, n));
-gl.uniform1fv(U.uProf, new Float32Array(PROF));
-gl.uniform1f(U.uDither, .6);
+gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+uni('uniform1fv', 'uProf', new Float32Array(PROF));
+uni('uniform1f', 'uDither', .6);
+uni('uniform1i', 'uSteps', 220);
 
 const ov = $('ov'), ctx = ov.getContext('2d');
 let W = 0, H = 0, DPR = 1;
@@ -175,7 +193,11 @@ const LEVELS = {
 async function enterRegion(level = 'gale'){
   if (S.busy) return; S.busy = true; closePanel();
   if (S.mode === 'globe'){
-    await flyGlobe({lat: GALE.lat, lon: GALE.lon, D: DHAND}, 1500);
+    startRegion();
+    const waiting = !regionReady;
+    if (waiting) setLoading(true);
+    await Promise.all([flyGlobe({lat: GALE.lat, lon: GALE.lon, D: DHAND}, 1500), whenRegion()]);
+    if (waiting) setLoading(false);
     S.mode = 'region'; Object.assign(S.r, {tx: 0, ty: 0, dist: HAND*.999, yaw: 0, tilt: 0});
     await fadeTo(1, 700);
   }
@@ -260,25 +282,30 @@ function frame(now){
   if (anim){ const k = Math.min(1, (now-anim.t0)/anim.dur); anim.step(ease(k)); dirty = true; if (k >= 1){ const a = anim; anim = null; a.res(); } }
   if (playing) stepPlay(now - last);
   last = now;
+  pollRegion();
   if (!dirty) return; dirty = false;
   gl.viewport(0, 0, cv.width, cv.height);
-  gl.uniform2f(U.uRes, cv.width, cv.height);
-  gl.uniform1f(U.uFade, S.fade);
+  uni('uniform2f', 'uRes', cv.width, cv.height);
+  uni('uniform1f', 'uFade', S.fade);
   // globo
   const g = S.g, tanG = TAN;
-  gl.uniformMatrix3fv(U.uRot, false, colMajor(rotM(g.lat, g.lon)));
-  gl.uniform1f(U.uD, g.D); gl.uniform1f(U.uTanG, tanG);
-  gl.uniform1f(U.uPxR, (cv.height/2)/(Math.sqrt(g.D*g.D-1)*tanG));
-  gl.uniform3fv(U.uGale, galeVec); gl.uniform1f(U.uGaleMark, S.layers.names ? Math.min(1, Math.max(0, (g.D-1.35)/.6)) : 0);
+  uni('uniformMatrix3fv', 'uRot', false, colMajor(rotM(g.lat, g.lon)));
+  uni('uniform1f', 'uD', g.D); uni('uniform1f', 'uTanG', tanG);
+  uni('uniform1f', 'uPxR', (cv.height/2)/(Math.sqrt(g.D*g.D-1)*tanG));
+  uni('uniform3fv', 'uGale', galeVec); uni('uniform1f', 'uGaleMark', S.layers.names ? Math.min(1, Math.max(0, (g.D-1.35)/.6)) : 0);
   // región
   cam = regionCam();
-  gl.uniform3fv(U.uRo, cam.ro); gl.uniform3fv(U.uFw, cam.fw); gl.uniform3fv(U.uRt, cam.rt); gl.uniform3fv(U.uUp, cam.up);
-  gl.uniform1f(U.uTan, TAN); gl.uniform1f(U.uDist, S.r.dist);
+  uni('uniform3fv', 'uRo', cam.ro); uni('uniform3fv', 'uFw', cam.fw); uni('uniform3fv', 'uRt', cam.rt); uni('uniform3fv', 'uUp', cam.up);
+  uni('uniform1f', 'uTan', TAN); uni('uniform1f', 'uDist', S.r.dist);
   const rv = S.layers.real && texReady ? Math.min(1, Math.max(0, (70 - S.r.dist)/45)) : 0;
-  gl.uniform1f(U.uReal, rv); gl.uniform1f(U.uDemOn, DEM && S.layers.real ? 1 : 0);
+  uni('uniform1f', 'uReal', rv); uni('uniform1f', 'uDemOn', DEM && S.layers.real ? 1 : 0);
   $('credit').hidden = !(rv > .3 && S.mode === 'region' && S.fade > .9);
-  gl.uniform1f(U.uRelief, S.layers.relief); gl.uniform1f(U.uGeo, S.layers.geo);
-  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  uni('uniform1f', 'uRelief', S.layers.relief); uni('uniform1f', 'uGeo', S.layers.geo);
+  if (S.fade < 1 || !regionReady){ gl.useProgram(pG); gl.drawArrays(gl.TRIANGLES, 0, 3); }
+  if (S.fade > 0 && regionReady){
+    if (S.fade < 1){ gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); }
+    gl.useProgram(pR); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.disable(gl.BLEND);
+  }
   drawOverlay(); updateMarks(); updateScale();
 }
 function updateMarks(){
@@ -483,9 +510,9 @@ $('zNorth').addEventListener('click', () => { if (S.mode === 'region' && !S.busy
 let texReady = false;
 const META = REAL_META;
 const bv = b => [b.x0, b.x1, b.y0, b.y1];
-gl.uniform4fv(U.uCtxB, bv(META.ctx)); gl.uniform4fv(U.uHiB, bv(META.hirise));
-gl.uniform4fv(U.uPB, META.patches.flatMap(bv));
-gl.uniform1i(U.uCtx, 0); gl.uniform1i(U.uHi, 1); gl.uniform1i(U.uPatch, 2);
+uni('uniform4fv', 'uCtxB', bv(META.ctx)); uni('uniform4fv', 'uHiB', bv(META.hirise));
+uni('uniform4fv', 'uPB', META.patches.flatMap(bv));
+uni('uniform1i', 'uCtx', 0); uni('uniform1i', 'uHi', 1); uni('uniform1i', 'uPatch', 2);
 function loadTex(unit, src){ return new Promise((res, rej) => { const im = new Image(); im.onload = () => {
   const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, im); gl.generateMipmap(gl.TEXTURE_2D);
@@ -502,7 +529,7 @@ function rebuildWorld(){
   NAMES.forEach(n => n.w = [n.x, worldY(n.x, n.y) + (n.big ? 1.5 : .05), -n.y]);
   dirty = true;
 }
-gl.uniform1i(U.uDem, 3);
+uni('uniform1i', 'uDem', 3);
 { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, t);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); }
 fetch('/explorar/real/dem.png').then(r => r.blob()).then(b => createImageBitmap(b, {colorSpaceConversion: 'none', premultiplyAlpha: 'none'})).then(bm => {
@@ -516,15 +543,41 @@ fetch('/explorar/real/dem.png').then(r => r.blob()).then(b => createImageBitmap(
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, bm.width, bm.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(px.buffer));
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  const d = META.dem; gl.uniform4fv(U.uDemB, [d.x0, d.x1, d.y0, d.y1]); gl.uniform2f(U.uDemN, bm.width, bm.height);
+  const d = META.dem; uni('uniform4fv', 'uDemB', [d.x0, d.x1, d.y0, d.y1]); uni('uniform2f', 'uDemN', bm.width, bm.height);
   DEM = {b: d, w: bm.width, h: bm.height, ht, wt}; rebuildWorld();
 }).catch(e => console.warn('sin relieve real', e));
 Promise.all([loadTex(0, '/explorar/real/ctx_t.jpg'), loadTex(1, '/explorar/real/hirise_t.jpg'), loadTex(2, '/explorar/real/patches_t.jpg')])
   .then(() => { texReady = true; dirty = true; }).catch(e => console.warn('sin imágenes reales', e));
 
 resize(); setSol(TODAY.sol); ui();
+// el terreno empieza a compilar apenas se ve el globo
+setTimeout(startRegion, par ? 30 : 900);
+function setLoading(on){ const e = $('sub'); if (on){ e.dataset.prev = e.textContent; e.textContent = 'Preparando el terreno de Gale…'; } else if (e.dataset.prev){ e.textContent = e.dataset.prev; } }
 raf = requestAnimationFrame(frame);
 // entrada: el planeta gira suave hasta mostrar Gale
 if (opts.start === 'route') enterRegion('route'); else flyGlobe({lat: GALE.lat + 6, lon: GALE.lon - 14, D: 2.8}, 2600);
 return () => { ac.abort(); cancelAnimationFrame(raf); playing = false; anim = null; gl.getExtension("WEBGL_lose_context")?.loseContext(); root.innerHTML = ""; };
+}
+
+/**
+ * Precarga desde el inicio: compila los dos shaders en un contexto aparte (Chrome guarda
+ * el programa compilado y el freeroam lo reusa) y baja las imágenes y el relieve reales.
+ */
+export function prewarmFreeroam(): void {
+  for (const u of ['/explorar/real/ctx_t.jpg', '/explorar/real/hirise_t.jpg', '/explorar/real/patches_t.jpg', '/explorar/real/dem.png'])
+    fetch(u).catch(() => {});
+  try {
+    const c = document.createElement('canvas'); c.width = c.height = 4;
+    const gl = c.getContext('webgl2'); if (!gl) return;
+    const par = gl.getExtension('KHR_parallel_shader_compile');
+    if (!par) return; // sin compilación en paralelo bloquearía el home: no vale la pena
+    const ps = [GLOBE_FS, REGION_FS].map(fs => { const p = gl.createProgram();
+      for (const [t, src] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, fs]]){ const s = gl.createShader(t); gl.shaderSource(s, src); gl.compileShader(s); gl.attachShader(p, s); }
+      gl.bindAttribLocation(p, 0, 'a'); gl.linkProgram(p); return p; });
+    const t = setInterval(() => {
+      if (!ps.every(p => gl.getProgramParameter(p, par.COMPLETION_STATUS_KHR))) return;
+      clearInterval(t); ps.forEach(p => gl.getProgramParameter(p, gl.LINK_STATUS));
+      gl.getExtension('WEBGL_lose_context')?.loseContext();
+    }, 300);
+  } catch { /* sin precarga */ }
 }

@@ -42,6 +42,13 @@ export function MiniMarsApp() {
 
   useEffect(() => setWebgl(supportsWebGL()), []);
 
+  // Explorar es pesado (shaders + imágenes reales): se precarga mientras se ve el home.
+  useEffect(() => {
+    if (webgl !== true) return;
+    const id = window.setTimeout(() => void import("../explorer/freeroam/engine").then((m) => m.prewarmFreeroam()), 2500);
+    return () => window.clearTimeout(id);
+  }, [webgl]);
+
   // En el juego y en el explorador el terreno tapa todo: el planeta deja de dibujarse cuando termina el fundido.
   const [homeHidden, setHomeHidden] = useState(false);
   useEffect(() => {
@@ -127,7 +134,7 @@ export function MiniMarsApp() {
 
         <AnimatePresence mode="sync" initial={false}>
           <motion.div key={screen} className="absolute inset-0" {...motionProps}>
-            {screen === "home" && <Hero onExplore={() => go("crater")} onPlay={() => go("launch")} />}
+            {screen === "home" && <Hero onExplore={() => go("explorer")} onPlay={() => go("launch")} />}
             {screen === "crater" && <CraterPanel onBack={back} onEnter={() => go("explorer")} />}
             {screen === "explorer" && <ExploreScreen onBack={back} onPlay={() => go("launch")} webgl={webgl === true} />}
             {screen === "launch" && <LaunchPanel onBack={back} onContinue={() => go("game")} />}
