@@ -19,6 +19,8 @@
  * El retro es el mismo del home: canvas a baja resolución + dithering Bayer.
  */
 
+import { DOME_K, TILE } from "./terrainBake";
+
 export const MAX_FOG = 6;
 /** Lugares del mapa con suelo propio (ver `spotKind` en TerrainScene). */
 export const MAX_SPOTS = 16;
@@ -43,6 +45,10 @@ uniform vec4 uBurst;
 // Lugares: x, d, tipo (1 cresta, 2 ciencia, 3 niebla, 4 refugio, 5 cresta grande), 0.
 uniform vec4 uSpot[${MAX_SPOTS}];
 uniform vec3 uBurstCol;
+uniform sampler2D uTile, uSpots;
+uniform vec4 uSpotBox; // x0, d0, ancho, profundidad
+// Clima: remolinos de polvo a lo lejos (0..1) y tormenta (0..1).
+uniform float uDevils, uStorm;
 
 const float CAMH = 0.65, PI = 3.14159265;
 const float BAYER[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
@@ -55,39 +61,16 @@ float n2(vec2 x){ vec2 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
 float fbm(vec2 p){ float a = 0.5, s = 0.0; for (int i = 0; i < 4; i++){ s += a * n2(p); p = p * 2.07 + 3.1; a *= 0.5; } return s; }
 vec2 uvOf(vec2 p){ return vec2(p.x / 1.875 + 0.5, p.y / 2.4); }
 float elevS(vec2 p){ vec2 q = uvOf(p); return (0.5 * sin(q.x * 4.1 + q.y * 2.3) + 0.3 * sin(q.x * 9.7 - q.y * 6.1) + 0.2 * sin(q.y * 13.0 + q.x * 2.0)) * 0.075; }
-vec2 h22(vec2 p){ return vec2(h2(p), h2(p + vec2(17.3, 5.1))); }
-float cells(vec2 g){ vec2 i = floor(g), f = fract(g); float d1 = 8.0, d2 = 8.0;
-  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++){ vec2 o = vec2(x, y); vec2 r = o + 0.1 + h22(i + o) * 0.8 - f; float d = length(r); if (d < d1){ d2 = d1; d1 = d; } else if (d < d2) d2 = d; }
-  return d2 - d1; }
-// Boxwork: celdas irregulares de distintos tamaños, crestas de ancho y alto variables, algunas cortadas, y una red más fina adentro.
-float crest(vec2 p){
-  vec2 w = p + (vec2(n2(p * 1.9), n2(p * 1.9 + 9.0)) - 0.5) * 0.16;
-  float r = smoothstep(0.13 + 0.10 * n2(p * 2.7 + 4.0), 0.0, cells(w / 0.40));
-  r *= (0.45 + 0.55 * n2(p * 2.3)) * smoothstep(0.18, 0.42, n2(p * 0.9 + 3.0) + 0.15);
-  r = max(r, 0.45 * smoothstep(0.12, 0.0, cells(w / 0.17 + 11.0)) * smoothstep(0.35, 0.7, n2(p * 1.4 + 7.0)));
-  return clamp(r, 0.0, 1.0); }
-float cellF1(vec2 g){ vec2 i = floor(g), f = fract(g); float d1 = 8.0;
-  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++){ vec2 o = vec2(x, y); d1 = min(d1, length(o + 0.1 + h22(i + o) * 0.8 - f)); }
-  return d1; }
-float bigRidge(vec2 p){ vec2 w = p + (vec2(n2(p * 1.5), n2(p * 1.5 + 4.0)) - 0.5) * 0.16; return smoothstep(0.16, 0.0, cells(w / 0.5 + 3.0)); }
-float spotK(vec2 p, float k, float R){ float s = 0.0;
-  for (int i = 0; i < ${MAX_SPOTS}; i++){ if (abs(uSpot[i].z - k) < 0.1){ vec2 dv = p - uSpot[i].xy; s = max(s, exp(-dot(dv, dv) / (R * R))); } }
-  return s; }
-// Una pasada por los lugares: alto extra de las crestas y altura de cúpula, muralla y nódulos.
-vec2 spotH(vec2 p, float detail){ float amp = 0.0, h = 0.0;
-  for (int i = 0; i < ${MAX_SPOTS}; i++){
-    float k = uSpot[i].z; if (k < 0.5) continue;
-    vec2 dv = p - uSpot[i].xy; float r2 = dot(dv, dv); if (r2 > 1.6) continue;
-    if (k < 1.5) amp = max(amp, 1.6 * exp(-r2 / 0.3));
-    else if (abs(k - 4.0) < 0.1) h += 0.12 * sqrt(max(0.0, 1.0 - r2 / 0.0225)) + 0.008 * smoothstep(0.1, 0.06, r2);
-    else if (k > 4.5){ float m = exp(-r2 / 0.6); amp = max(amp, 1.5 * m); h += 0.03 * exp(-r2 / 0.4) + 0.09 * m * bigRidge(p);
-      if (detail > 0.0 && m > 0.05) h += m * 0.025 * smoothstep(0.45, 0.0, cellF1(p / 0.08)); }
-  }
-  return vec2(amp, h); }
+// Boxwork y lugares precalculados (terrainBake.ts): una lectura de textura en vez de Voronoi.
+vec4 tileAt(vec2 p){ return textureLod(uTile, p / ${TILE.toFixed(1)}, 0.0); } // crestas, muralla, nódulos, vetas
+vec4 spotAt(vec2 p){ vec2 uv = (p - uSpotBox.xy) / uSpotBox.zw;
+  if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return vec4(0.0);
+  vec4 s = textureLod(uSpots, uv, 0.0); return vec4(s.r / ${DOME_K.toFixed(1)}, s.g * 2.0, s.b, s.a); } // cúpula, alto extra, ciencia, cresta grande
 float big(vec2 p){ float dm = length(vec2(p.x - 20.0, p.y - 44.0)); float rim = dm - 60.0;
   return 3.6 * exp(-dm * dm / 100.0) + 0.9 * exp(-dm * dm / 600.0) + 1.8 * exp(-rim * rim / 50.0); }
-float H(vec2 p, float detail){ vec2 sp = spotH(p, detail); float h = elevS(p) + big(p) + 0.024 * (1.0 + sp.x) * crest(p) + sp.y;
-  if (detail > 0.0) h += (n2(p * 7.0) - 0.5) * 0.018 + (n2(p * 26.0) - 0.5) * 0.006 + (fbm(p * 0.35) - 0.5) * 0.3 * smoothstep(8.0, 25.0, p.y - uCamD);
+float H(vec2 p, float detail){ vec4 tl = tileAt(p), sm = spotAt(p);
+  float h = elevS(p) + big(p) + 0.024 * (1.0 + sm.g) * tl.r + sm.r + sm.a * (0.03 + 0.09 * tl.g);
+  if (detail > 0.0) h += sm.a * 0.025 * tl.b + (n2(p * 7.0) - 0.5) * 0.018 + (n2(p * 26.0) - 0.5) * 0.006 + (fbm(p * 0.35) - 0.5) * 0.3 * smoothstep(8.0, 25.0, p.y - uCamD);
   return h; }
 
 void main(){
@@ -97,8 +80,9 @@ void main(){
   float t = 0.3, lt = t; bool hit = false;
   for (int i = 0; i < 300; i++){
     vec3 p = ro + rd * t;
-    if (p.y - H(p.xz, 0.0) < 0.0){ hit = true; break; }
-    lt = t; t += max(0.004, t * 0.02);
+    float dh = p.y - H(p.xz, 0.0);
+    if (dh < 0.0){ hit = true; break; }
+    lt = t; t += max(max(0.004, t * 0.02), dh * 0.4);
     if (t > 130.0 || p.y > 6.0) break;
   }
   vec3 col;
@@ -113,26 +97,22 @@ void main(){
     vec3 nn = normalize(vec3(hc - H(p.xz + vec2(e, 0.0), 1.0), e, hc - H(p.xz + vec2(0.0, e), 1.0)));
     float lam = max(dot(nn, L), 0.0);
     float sh = 1.0, st = 0.02; vec3 sp = vec3(p.x, hc + 0.003, p.z);
-    for (int i = 0; i < 24; i++){ vec3 q = sp + L * st; float d = q.y - H(q.xz, 0.0); sh = min(sh, clamp(10.0 * d / st, 0.0, 1.0)); st += 0.03 + st * 0.15; if (st > 5.0) break; }
-    float cr = crest(p.xz) * smoothstep(12.0, 3.0, t);
+    for (int i = 0; i < 20; i++){ vec3 q = sp + L * st; float d = q.y - H(q.xz, 0.0); sh = min(sh, clamp(10.0 * d / st, 0.0, 1.0)); st += 0.03 + st * 0.15; if (st > 5.0) break; }
+    vec4 tl = tileAt(p.xz), sm = spotAt(p.xz);
+    float cr = tl.r * smoothstep(12.0, 3.0, t);
     vec3 dark = vec3(0.28, 0.14, 0.10), mid = vec3(0.62, 0.32, 0.20), light = vec3(0.86, 0.56, 0.38);
     vec3 alb = mix(dark, mid, smoothstep(0.25, 0.75, fbm(p.xz * 1.6)));
     alb *= 0.78 + 0.4 * n2(p.xz * 11.0);
     alb = mix(alb, light, cr * 0.8);
-    // Ciencia: vetas minerales claras (sulfato de calcio) cruzando la roca.
-    float sci = spotK(p.xz, 2.0, 0.6);
-    if (sci > 0.01){ vec2 q = p.xz + vec2(n2(p.xz * 5.0), n2(p.xz * 5.0 + 3.0)) * 0.06;
-      float v = max(smoothstep(0.14, 0.03, abs(n2(q * 3.0) - 0.5)), smoothstep(0.1, 0.02, abs(n2(q * 6.0 + 5.0) - 0.5)) * 0.7);
-      alb = mix(alb, vec3(0.93, 0.88, 0.80), v * sci); }
-    // Refugio: cúpula blanca sobre una plataforma.
-    float rf = 0.0;
-    for (int i = 0; i < ${MAX_SPOTS}; i++){ if (abs(uSpot[i].z - 4.0) < 0.1){ float r = length(p.xz - uSpot[i].xy); rf = max(rf, smoothstep(0.155, 0.14, r));
-      alb = mix(alb, vec3(0.42, 0.40, 0.42), smoothstep(0.32, 0.28, r) * smoothstep(0.15, 0.16, r) * 0.6); } }
-    alb = mix(alb, vec3(0.86, 0.86, 0.9), rf);
-    // Cresta grande: muralla clara y nódulos oscuros.
-    float gm = spotK(p.xz, 5.0, 0.8);
-    float gr = 0.0;
-    if (gm > 0.01){ alb = mix(alb, vec3(0.24, 0.13, 0.10), smoothstep(0.4, 0.1, cellF1(p.xz / 0.08)) * gm * 0.8); gr = bigRidge(p.xz) * gm; alb = mix(alb, vec3(0.95, 0.8, 0.6), gr * 0.7); }
+    // Ciencia: vetas minerales claras cruzando la roca.
+    alb = mix(alb, vec3(0.93, 0.88, 0.80), tl.a * sm.b);
+    // Refugio: cúpula blanca sobre una plataforma gris.
+    alb = mix(alb, vec3(0.42, 0.40, 0.42), smoothstep(0.001, 0.006, sm.r) * 0.6);
+    alb = mix(alb, vec3(0.86, 0.86, 0.9), smoothstep(0.009, 0.016, sm.r));
+    // Cresta grande: nódulos oscuros y muralla clara.
+    float gr = tl.g * sm.a;
+    alb = mix(alb, vec3(0.24, 0.13, 0.10), tl.b * sm.a * 0.8);
+    alb = mix(alb, vec3(0.95, 0.8, 0.6), gr * 0.7);
     col = alb * (uAmb * (0.6 + 0.6 * nn.y) + uSunCol * lam * (0.25 + 0.75 * sh));
     col += LILAC * 0.025 * nn.y;
     col += vec3(0.89, 0.79, 0.61) * gr * (0.06 + 0.03 * sin(uTime * 1.5 + p.x * 8.0));
@@ -182,6 +162,33 @@ void main(){
     float w = fbm(vec2(a * 1.3, dv.y * 4.0 - uTime * 0.2) + length(dv.xz) * 3.0);
     col = mix(col, vec3(0.48, 0.46, 0.62), exp(-dot(dv.xz, dv.xz) / 0.25) * smoothstep(0.4, 0.0, abs(dv.y)) * smoothstep(0.35, 0.8, w) * 0.7);
   }
+  // Clima: remolinos de polvo que cruzan a lo lejos y tormenta que baja la visibilidad.
+  if (uDevils > 0.01){
+    vec3 nw = normalize(rd);
+    float tm = hit ? t * length(rd) : 300.0;
+    for (int i = 0; i < 3; i++){
+      float fi = float(i);
+      vec2 base = vec2(-14.0 + mod(uTime * (0.54 + 0.21 * fi) + fi * 11.0, 28.0), uCamD + 9.0 + fi * 5.5);
+      vec2 o = ro.xz - base, dd = nw.xz;
+      vec3 q = ro + nw * clamp(-dot(o, dd) / max(dot(dd, dd), 1e-4), 0.0, tm);
+      float y = q.y - elevS(base) - big(base);
+      float wob = sin(y * 1.7 + uTime * 2.0 + fi) * 0.18 * y;
+      float r = length(q.xz - base - vec2(wob, 0.0)), R = 0.12 + y * 0.22;
+      float a = atan(q.z - base.y, q.x - base.x - wob) * 2.0 - uTime * 4.0 + y * 3.0;
+      float tw = 0.6 + 0.4 * sin(a + fbm(vec2(y * 3.0, uTime) + fi) * 4.0);
+      float dens = exp(-r * r / (R * R)) * smoothstep(3.2, 0.6, y) * smoothstep(-0.05, 0.2, y) * tw;
+      col = mix(col, uHaze * 2.0 + vec3(0.05, 0.03, 0.0), clamp(dens * 0.55 * uDevils, 0.0, 0.7));
+    }
+  }
+  if (uStorm > 0.01){
+    float far = hit ? 1.0 - exp(-t * 0.22) : 1.0;
+    vec3 sc = mix(uHaze * 1.4, vec3(0.36, 0.2, 0.13), 0.5);
+    float rol = fbm(vec2(px.x * 0.006 - uTime * 0.9, px.y * 0.02 + uTime * 0.1));
+    col = mix(col, sc * (0.75 + 0.5 * rol), uStorm * clamp(far * 0.92 + 0.05, 0.0, 0.95));
+    float streak = smoothstep(0.62, 0.9, fbm(vec2(px.x * 0.004 - uTime * 2.6, px.y * 0.09)));
+    col = mix(col, sc * 1.8, streak * uStorm * 0.35);
+    col *= 1.0 - 0.25 * uStorm;
+  }
   // Reacción al dado: polvo que se levanta (caras malas) u onda de escáner (buenas).
   float age = uBurst.z, kind = uBurst.w;
   if (kind > 0.5){
@@ -205,7 +212,7 @@ void main(){
       float fade = clamp(1.0 - age / (leg ? 2.2 : 1.6), 0.0, 1.0);
       float ring = exp(-pow((dg - Rr) / 0.06, 2.0));
       float wake = smoothstep(Rr, Rr - 0.6, dg) * step(dg, Rr);
-      float crv = crest(hp);
+      float crv = tileAt(hp).r;
       float amp = leg ? 1.0 : (kind > 3.4 ? 0.9 : (kind > 2.9 ? 0.6 : 0.35));
       col += uBurstCol * amp * fade * (ring * (0.25 + 1.1 * crv) + wake * crv * 0.35 + exp(-dg * dg / 0.01) * exp(-age * 3.0) * 1.5);
       if (leg) col += uBurstCol * fade * exp(-pow((dg - Rr * 0.6) / 0.05, 2.0)) * crv * 0.6;
