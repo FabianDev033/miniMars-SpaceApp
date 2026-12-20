@@ -18,7 +18,7 @@ import { HelpSheet, PhotoCard, ResumeSheet, RunResult } from "./Sheets";
 import { type Rolling, StopPanel } from "./StopPanel";
 import { sfx } from "./sfx";
 import { TerrainOverlay } from "./terrain/TerrainOverlay";
-import { MAX_FOG } from "./terrain/terrainShader";
+import { MAX_FOG, MAX_SPOTS } from "./terrain/terrainShader";
 import { cameraFor, makeView, nodeWorld } from "./terrain/view";
 import { addPhoto, useProfile } from "./useProfile";
 import { useRun } from "./useRun";
@@ -26,11 +26,13 @@ import { useWalk } from "./useWalk";
 import { daytimeFor } from "./terrain/daytime";
 import "./game.css";
 
-import type { Burst } from "./terrain/TerrainScene";
+import type { Burst, Spot } from "./terrain/TerrainScene";
 const TerrainScene = dynamic(() => import("./terrain/TerrainScene"), { ssr: false });
 
 /** Cómo reacciona el suelo a cada calidad (ver uBurst en terrainShader). */
 const GROUND_KIND: Record<Tier, number> = { malo: 1, comun: 2.6, raro: 3, epico: 3.5, legendario: 4 };
+/** Suelo propio de cada tipo de lugar (ver uSpot en terrainShader). */
+const SPOT_KIND: Partial<Record<string, number>> = { cresta: 1, ciencia: 2, niebla: 3, refugio: 4, objetivo: 5, jefe: 5 };
 const ROLL_MS = 1000;
 const TENSE_MS = 2400;
 
@@ -119,6 +121,15 @@ export function GameScreen({ onExit, onHangar, webgl, trip, levels, progress: pr
         .slice(0, MAX_FOG)
         .map((n) => nodeWorld(n)),
     [run.map, run.path],
+  );
+
+  const spots = useMemo<Spot[]>(
+    () =>
+      Object.values(run.map.nodes)
+        .filter((n) => SPOT_KIND[n.kind])
+        .slice(0, MAX_SPOTS)
+        .map((n) => ({ ...nodeWorld(n), kind: SPOT_KIND[n.kind]! })),
+    [run.map],
   );
 
   /* Balanceo del casco: respira quieto y se mece al caminar. */
@@ -321,7 +332,7 @@ export function GameScreen({ onExit, onHangar, webgl, trip, levels, progress: pr
     <div ref={root} className="mg absolute inset-0 overflow-hidden bg-void">
       <div aria-hidden className="absolute inset-0" style={{ background: "linear-gradient(#0B0C16 0%, #0B0C16 16%, #3A1F1E 28%, #2A1715 28.2%, #140D12 100%)" }} />
       <div ref={world} className="world">
-        {webgl && <TerrainScene view={view} camD={camD} fog={fog} daytime={daytime} burst={groundFx} animate={!reduceMotion} />}
+        {webgl && <TerrainScene view={view} camD={camD} fog={fog} daytime={daytime} burst={groundFx} spots={spots} animate={!reduceMotion} />}
         <Dust walking={walkingRef} paused={reduceMotion} />
         <div
           aria-hidden

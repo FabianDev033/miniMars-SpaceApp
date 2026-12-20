@@ -5,17 +5,20 @@ import { useEffect, useMemo } from "react";
 import * as THREE from "three";
 import { RETRO_DITHER, RETRO_PIXEL } from "../../home/scene/retro";
 import type { Daytime } from "./daytime";
-import { MAX_FOG, terrainFragment, terrainVertex } from "./terrainShader";
+import { MAX_FOG, MAX_SPOTS, terrainFragment, terrainVertex } from "./terrainShader";
 import type { View } from "./view";
 
 export type FogPatch = { x: number; d: number };
 
 /** Reacción del suelo al dado. `kind`: 1 polvo, 2 resbalón, 2.6 común, 3 raro, 3.5 épico, 4 legendario. `at`: performance.now() al caer. */
+/** Un lugar del mapa con su tipo de suelo: 1 cresta, 2 ciencia, 3 niebla, 4 refugio, 5 cresta grande. */
+export type Spot = { x: number; d: number; kind: number };
+
 export type Burst = { x: number; d: number; kind: number; color: string; at: number };
 
-type Props = { view: View; camD: number; fog: FogPatch[]; daytime: Daytime; burst: Burst | null; /** Animar nubes y polvo (apagado con movimiento reducido). */ animate: boolean };
+type Props = { view: View; camD: number; fog: FogPatch[]; daytime: Daytime; burst: Burst | null; spots: Spot[]; /** Animar nubes y polvo (apagado con movimiento reducido). */ animate: boolean };
 
-function Ground({ view, camD, fog, daytime, burst, animate }: Props) {
+function Ground({ view, camD, fog, daytime, burst, spots, animate }: Props) {
   const invalidate = useThree((s) => s.invalidate);
   const uniforms = useMemo(
     () => ({
@@ -37,6 +40,7 @@ function Ground({ view, camD, fog, daytime, burst, animate }: Props) {
       uStars: { value: 1 },
       uMist: { value: 0 },
       uBurst: { value: new THREE.Vector4() },
+      uSpot: { value: Array.from({ length: MAX_SPOTS }, () => new THREE.Vector4()) },
       uBurstCol: { value: new THREE.Color() },
     }),
     [],
@@ -68,6 +72,14 @@ function Ground({ view, camD, fog, daytime, burst, animate }: Props) {
     u.uMist.value = daytime.mist;
     invalidate();
   }, [daytime, uniforms, invalidate]);
+
+  useEffect(() => {
+    uniforms.uSpot.value.forEach((v, i) => {
+      const p = spots[i];
+      v.set(p?.x ?? 0, p?.d ?? 0, p?.kind ?? 0, 0);
+    });
+    invalidate();
+  }, [spots, uniforms, invalidate]);
 
   useEffect(() => {
     if (burst) uniforms.uBurstCol.value.set(burst.color);

@@ -11,13 +11,16 @@ import type { MapNode } from "~/domain/game/map";
 /** Altura del casco sobre el suelo (unidades del mundo). */
 export const CAM_HEIGHT = 0.65;
 /** Ancho del mapa del motor (x de 0 a 1) en unidades del mundo. */
-export const MAP_WIDTH = 1.875;
+export const MAP_WIDTH = 2.8;
 /** Profundidad entre una capa del mapa y la siguiente. */
-export const LAYER_DEPTH = 0.576;
+export const LAYER_DEPTH = 1.0;
 /** La cámara va un poco detrás del jugador para verlo parado en el suelo. */
-export const CAM_TRAIL = 1.24;
+export const CAM_TRAIL = 1.3;
 /** Amplitud del relieve suave (el resto del detalle es solo visual). */
 export const RELIEF = 0.075;
+/** Escala del relieve suave (fija, aparte del tamaño del mapa). Igual que `uvOf` del shader. */
+const ELEV_W = 1.875;
+const ELEV_D = 2.4;
 
 /** Proporciones sobre la pantalla: horizonte, punto de fuga y foco. */
 export type View = { w: number; h: number; cx: number; hz: number; f: number };
@@ -34,8 +37,8 @@ export function nodeWorld(node: Pick<MapNode, "x" | "layer">): WorldPoint {
 
 /** Relieve suave del suelo. Tiene que ser igual a `elevS` del shader. */
 export function elevation(x: number, d: number) {
-  const u = x / MAP_WIDTH + 0.5;
-  const v = d / 2.4;
+  const u = x / ELEV_W + 0.5;
+  const v = d / ELEV_D;
   return (0.5 * Math.sin(u * 4.1 + v * 2.3) + 0.3 * Math.sin(u * 9.7 - v * 6.1) + 0.2 * Math.sin(v * 13 + u * 2)) * RELIEF;
 }
 
