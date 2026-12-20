@@ -1,0 +1,83 @@
+/* Juego: estilos propios (dado 3D, burbujas, cartas). Todo cuelga de .mg. */
+.mg { --mg-panel: rgba(11, 14, 23, 0.92); --mg-line: #343852; --mg-teal: #9fcbc4; --mg-lilac: #a59ed0; --mg-gold: #e3c99c; --mg-rose: #e3a9b6; }
+.mg [hidden] { display: none !important; }
+.mg button:focus-visible { outline: 2px solid #eceaf4; outline-offset: 3px; }
+.mg .card { background: var(--mg-panel); border: 1px solid var(--mg-line); border-radius: 16px; padding: 12px 16px; }
+
+/* mundo que se balancea con el casco */
+.mg .world { position: absolute; inset: 0; will-change: transform; }
+.mg .world > * { position: absolute; inset: 0; }
+.mg .dust { width: 100%; height: 100%; pointer-events: none; image-rendering: pixelated; }
+
+/* balizas */
+.mg .ring { position: absolute; left: -30px; top: -10px; width: 60px; height: 20px; border-radius: 50%; border: 1.5px solid; }
+.mg .ping { animation: mg-ping 1.6s ease-out infinite; }
+@keyframes mg-ping { 0% { transform: scale(1); opacity: 0.9 } 100% { transform: scale(1.8); opacity: 0 } }
+.mg .go { position: absolute; pointer-events: auto; transform: translate(-50%, -100%); background: rgba(23, 22, 41, 0.92); border: 1px solid var(--mg-lilac); border-radius: 12px; padding: 8px 12px 9px; text-align: left; display: flex; flex-direction: column; gap: 5px; min-width: 150px; transition: background 0.15s, transform 0.15s; }
+.mg .go:hover { background: #1f1d36; transform: translate(-50%, calc(-100% - 3px)); }
+.mg .go.goal { border-color: var(--mg-gold); }
+.mg .go.fog { border-color: #8a84bf; background: linear-gradient(135deg, rgba(38, 34, 64, 0.95), rgba(23, 22, 41, 0.92)); }
+.mg .chip { width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center; color: var(--tc); background: color-mix(in srgb, var(--tc) 15%, #0f1220); border: 1px solid color-mix(in srgb, var(--tc) 50%, transparent); transition: transform 0.2s; }
+.mg .chip.lg { width: 30px; height: 30px; border-radius: 8px; }
+.mg .chip.hit { border-color: var(--tc); transform: scale(1.15); }
+.mg .chip.q { animation: mg-qb 2.4s ease-in-out infinite; }
+@keyframes mg-qb { 50% { opacity: 0.55 } }
+
+/* burbujas de O2 */
+.mg .bb { width: 22px; height: 22px; border-radius: 50%; transition: transform 0.3s, background 0.3s; }
+.mg .bb.full { background: radial-gradient(circle at 35% 30%, #e6f4f1 0 18%, #9fcbc4 19% 100%); box-shadow: 0 0 10px rgba(159, 203, 196, 0.35); }
+.mg .bb.back { border: 2px dashed var(--mg-teal); }
+.mg .bb.empty { border: 1.5px solid var(--mg-line); }
+.mg .bb.short { border: 2px dashed var(--mg-rose); }
+.mg .bb.blink { animation: mg-blink 0.8s ease-in-out infinite; }
+@keyframes mg-blink { 50% { opacity: 0.25 } }
+
+/* rover */
+.mg .rface.hop { animation: mg-hop 0.45s ease-out; }
+@keyframes mg-hop { 30% { transform: translateY(-8px) rotate(-6deg) } 60% { transform: translateY(0) rotate(4deg) } }
+
+/* parada */
+.mg .stop { animation: mg-rise 0.3s ease-out; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.45); }
+@keyframes mg-rise { from { opacity: 0; translate: 0 14px } }
+.mg .stop.fog { border-color: rgba(165, 158, 208, 0.55); background: radial-gradient(ellipse at 50% 30%, rgba(60, 54, 100, 0.55), rgba(11, 14, 23, 0.94) 70%); }
+.mg .kind { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; color: var(--kc); background: color-mix(in srgb, var(--kc) 14%, #0f1220); border: 1px solid color-mix(in srgb, var(--kc) 45%, transparent); }
+.mg .stop.fog .kind { animation: mg-fogp 3s ease-in-out infinite; }
+@keyframes mg-fogp { 50% { box-shadow: 0 0 18px rgba(165, 158, 208, 0.6) } }
+.mg .diewrap { position: relative; display: grid; place-items: center; filter: drop-shadow(0 0 var(--gs, 0px) var(--gc, transparent)); transition: filter 0.4s; }
+.mg .diewrap::after { content: ""; position: absolute; bottom: 4px; width: 96px; height: 14px; border-radius: 50%; background: radial-gradient(rgba(0, 0, 0, 0.55), transparent 70%); pointer-events: none; }
+.mg .diebtn { background: none; border: 0; padding: 16px; border-radius: 20px; perspective: 600px; }
+.mg .diebtn:disabled { cursor: default; }
+.mg .diebtn.idle .die { animation: mg-wob 2.4s ease-in-out infinite; }
+.mg .diebtn:not(:disabled):hover .die { filter: brightness(1.15); }
+@keyframes mg-wob { 50% { translate: 0 -6px } }
+.mg .die { width: 104px; height: 104px; position: relative; transform-style: preserve-3d; transition: transform 1s cubic-bezier(0.2, 0.9, 0.25, 1.05); }
+.mg .die.slow { transition-duration: 2.3s; transition-timing-function: cubic-bezier(0.15, 0.85, 0.2, 1); }
+.mg .face { position: absolute; inset: 0; border-radius: 18px; border: 1.5px solid var(--tc); color: var(--tc); background: radial-gradient(circle at 50% 32%, color-mix(in srgb, var(--tc) 30%, #111827), #0c1019 78%); box-shadow: inset 0 0 22px color-mix(in srgb, var(--tc) 24%, transparent); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; backface-visibility: hidden; font: 600 12px Sora, Inter, sans-serif; }
+.mg .face.q { background: repeating-linear-gradient(135deg, #1a1830 0 8px, #15142a 8px 16px); color: #c4bfe6; border-color: #8a84bf; }
+.mg .tier { font: 700 13px Sora, Inter, sans-serif; letter-spacing: 0.16em; min-height: 20px; margin-top: -6px; color: var(--tc); text-shadow: 0 0 14px var(--tc); animation: mg-tier 0.5s cubic-bezier(0.3, 1.6, 0.5, 1); }
+@keyframes mg-tier { from { opacity: 0; transform: scale(0.6) } }
+.mg .pot.bump b { animation: mg-bump 0.4s; display: inline-block; }
+@keyframes mg-bump { 40% { transform: scale(1.4) } }
+
+/* efectos */
+.mg .toast { position: absolute; left: 50%; top: 96px; transform: translateX(-50%); font: 700 28px Sora, Inter, sans-serif; pointer-events: none; display: flex; align-items: center; gap: 8px; animation: mg-toast 1.1s ease-out forwards; }
+@keyframes mg-toast { 0% { opacity: 0; transform: translate(-50%, 10px) scale(0.8) } 20% { opacity: 1; transform: translate(-50%, 0) scale(1.1) } 70% { opacity: 1 } 100% { opacity: 0; transform: translate(-50%, -20px) } }
+.mg .spark { position: fixed; pointer-events: none; color: var(--tc); z-index: 30; animation: mg-spark 0.9s ease-out forwards; }
+@keyframes mg-spark { from { transform: translate(0, 0) scale(0.4) rotate(0); opacity: 1 } to { transform: translate(var(--dx), var(--dy)) scale(1) rotate(var(--r)); opacity: 0 } }
+.mg.shake { animation: mg-shake 0.4s; }
+@keyframes mg-shake { 20% { transform: translate(-6px, 2px) } 40% { transform: translate(5px, -3px) } 60% { transform: translate(-4px, 1px) } 80% { transform: translate(3px, 0) } }
+.mg .vig { transition: background 0.5s; }
+.mg.tense .vig { background: radial-gradient(ellipse 60% 55% at 70% 50%, rgba(6, 7, 13, 0) 30%, rgba(40, 34, 70, 0.85) 100%) !important; animation: mg-throb 0.62s ease-in-out infinite; }
+@keyframes mg-throb { 50% { opacity: 0.75 } }
+
+/* carta de foto */
+.mg .pc { width: 260px; height: 340px; perspective: 900px; }
+.mg .pc .in { position: relative; width: 100%; height: 100%; transform-style: preserve-3d; transition: transform 0.8s cubic-bezier(0.3, 1.3, 0.5, 1); transform: rotateY(180deg); }
+.mg .pc.flip .in { transform: rotateY(0); }
+.mg .pc .side { position: absolute; inset: 0; border-radius: 16px; backface-visibility: hidden; overflow: hidden; border: 2px solid var(--rc); }
+.mg .pc .front { background: #0f1220; display: flex; flex-direction: column; box-shadow: 0 0 40px color-mix(in srgb, var(--rc) 40%, transparent); }
+.mg .pc .back { transform: rotateY(180deg); background: repeating-linear-gradient(45deg, #141830 0 10px, #10132a 10px 20px); display: grid; place-items: center; color: var(--rc); }
+
+@media (prefers-reduced-motion: reduce) {
+  .mg *, .mg *::before, .mg *::after, .mg { animation: none !important; transition: none !important; }
+}

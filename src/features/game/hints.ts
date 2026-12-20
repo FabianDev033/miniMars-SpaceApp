@@ -1,13 +1,42 @@
 import { type RunState, returnCost } from "~/domain/game/engine";
-import { RESERVE_MIN } from "~/domain/game/rules";
+import type { Face } from "~/domain/game/rules";
 
-/** Lo que dice el rover mientras elegís a dónde ir. */
-export function roverHint(run: RunState) {
-  const here = run.map.nodes[run.at]!;
-  const after = run.o2 - returnCost(run);
-  if (here.next.length === 0) return run.objective ? "Ya tenés los nódulos. Ahora toca volver a la base." : "Hasta acá llega el camino. Tocá Volver a la base.";
-  if (here.kind === "base") return "Elegí a dónde ir. Cada baliza dice cuánto oxígeno cuesta llegar.";
-  if (after < RESERVE_MIN) return "Ya estás por debajo de la reserva. Si seguís, volver va a ser muy justo.";
-  if (after < RESERVE_MIN + 30) return "Ojo: un lugar más y la vuelta te deja por debajo de la reserva.";
-  return `Podés seguir o volver ahora con ${after} min. Vos decidís.`;
+export type Mood = "ok" | "happy" | "worry" | "shock";
+
+/** Frases del rover. Se elige una al azar para que no se repita siempre lo mismo. */
+export const SAY = {
+  start: ["Soy tu rover. Tocá una baliza para caminar hasta ahí. Cada paso gasta 1 burbuja, y volver cuesta lo mismo que ir."],
+  boom: [
+    "¡Ráfaga! Se voló todo lo de acá. Bueno, el polvo también es ciencia.",
+    "Eso fue… mucho viento. Lo de esta parada, chau.",
+    "Te dije que no tentaras a la suerte. Bueno, no te lo dije. Pero lo pensé.",
+    "Tranqui, lo de la mochila sigue ahí. Lo de acá, no.",
+  ],
+  oops: ["Resbalaste. Respirá… pero poquito, que gastamos.", "Mirabas el horizonte, no el piso.", "Paso de baile marciano. Costó una burbuja."],
+  star: ["¡Una veta! Piedrita linda.", "Sumamos. No tengo brazos pero aplaudo mentalmente.", "Bien ahí. Una más para la colección."],
+  star2: ["¡Doble! Hoy estás iluminado.", "¡Eso! Muestra de libro.", "Raro y lindo, como yo."],
+  star3: ["¡ÉPICO! ¿Viste eso? Decime que lo viste.", "Triple. Me voy a poner a llorar aceite.", "Esto lo cuento en el foro de rovers."],
+  x2: ["¡DOBLE O NADA! Salió doble. Respirá. Bueno, no tanto.", "¡Por dos! La niebla hoy te quiere.", "Se duplicó todo. Yo no grito, pero mis ruedas sí."],
+  photo: ["¡Foto! Sonreí. Ah, cierto, tenés casco.", "Esta va al álbum, en alta.", "Qué linda. La guardo en mi memoria RAM."],
+  fogroll: ["Ni yo sé qué tiene ese dado…", "Cerrá los ojos. Yo no puedo, no tengo párpados.", "Que sea lo que la niebla quiera.", "Mis sensores dicen… nada. Literalmente nada."],
+  bank: ["A la mochila. Lo que está ahí no se pierde.", "Decisión sabia. Aburrida, pero sabia.", "Guardado. Mi procesador respira aliviado."],
+  reroll: ["¿Otra? Me gusta tu estilo.", "Ay ay ay, allá vamos…", "Tirá, tirá. Yo no miro."],
+  next: ["¿Para dónde vamos? Mirá el dado de cada baliza antes de elegir.", "Elegí la próxima baliza, o volvemos con lo que hay."],
+  refugio: ["¡Un refugio! Recargamos burbujas. Aire de primera, cosecha marciana."],
+} satisfies Record<string, string[]>;
+
+export const FACE_MOOD: Record<Face, Mood> = { boom: "shock", oops: "worry", star: "happy", star2: "happy", star3: "happy", x2: "happy", photo: "happy" };
+
+export const pick = <T,>(list: readonly T[]) => list[Math.floor(Math.random() * list.length)]!;
+
+/** Lo que dice el rover cuando volvés a elegir camino. */
+export function mapHint(run: RunState, after: "bank" | "boom" | "refill" | "start"): { text: string; mood: Mood } {
+  const left = run.o2 - returnCost(run);
+  if (run.at === run.map.goalId) return { text: "¡Misión cumplida! Ahora a casa, que el álbum no se llena solo.", mood: "happy" };
+  if (left < 0) return { text: "Ya no nos alcanza el aire para volver. Si querés, pido rescate… pero perdemos las estrellas.", mood: "worry" };
+  if (left <= 1 && run.at !== run.map.baseId)
+    return { text: "Ojo: con lo que queda justo te alcanza para volver. Una burbuja más y no llegamos.", mood: "worry" };
+  if (after === "start") return { text: SAY.start[0]!, mood: "ok" };
+  if (after === "refill") return { text: SAY.refugio[0]!, mood: "happy" };
+  return { text: pick(after === "bank" ? SAY.bank : SAY.next), mood: "ok" };
 }

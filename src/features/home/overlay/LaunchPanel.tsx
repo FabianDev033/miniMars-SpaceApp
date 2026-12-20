@@ -33,7 +33,7 @@ export function LaunchPanel({ onBack, onContinue }: Props) {
         />
       </div>
       <p className="text-[13px] text-muted" aria-live="polite">
-        {ready ? "Hábitat listo. Tanque lleno: 5 h de oxígeno." : "Preparando el hábitat…"}
+        {ready ? "Hábitat listo. Tanque lleno: 10 burbujas de oxígeno." : "Preparando el hábitat…"}
       </p>
       <div className="mt-4 flex gap-2.5">
         <Button className="bg-void" onClick={onBack}>

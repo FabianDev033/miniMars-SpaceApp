@@ -1,9 +1,9 @@
 /**
  * Fotos reales de Curiosity que se pueden ganar en el juego.
- * Las comunes son imágenes crudas de Navcam/Hazcam del repo; las raras y
- * épicas, las fotos de los nodos (NASA/JPL Photojournal).
+ * Las comunes son imágenes crudas de Navcam/Hazcam del repo; las raras,
+ * épicas y la legendaria, las fotos de los nodos (NASA/JPL Photojournal).
  */
-export type Rarity = "comun" | "rara" | "epica";
+export type Rarity = "comun" | "rara" | "epica" | "legendaria";
 
 export type MarsPhoto = {
   id: string;
@@ -31,7 +31,7 @@ export const PHOTOS: MarsPhoto[] = [
   { id: "raw-4750-819154723", src: "/imagenes/_mars.nasa.gov_msl-raw-images_proj_msl_redops_ods_surface_sol_04750_opgs_edr_ncam_NRB_819154723EDR_M1200346NCAM00579M_.JPG", title: "Navcam · Sol 4750", credit: "NASA/JPL-Caltech · Navcam · Sol 4750", rarity: "comun" },
   { id: "raw-4750-819154802", src: "/imagenes/_mars.nasa.gov_msl-raw-images_proj_msl_redops_ods_surface_sol_04750_opgs_edr_ncam_NRB_819154802EDR_M1200346NCAM00579M_.JPG", title: "Navcam · Sol 4750", credit: "NASA/JPL-Caltech · Navcam · Sol 4750", rarity: "comun" },
   { id: "raw-4750-819155345", src: "/imagenes/_mars.nasa.gov_msl-raw-images_proj_msl_redops_ods_surface_sol_04750_opgs_edr_ncam_NRB_819155345EDR_S1200346NCAM00567M_.JPG", title: "Navcam · Sol 4750", credit: "NASA/JPL-Caltech · Navcam · Sol 4750", rarity: "comun" },
-  { id: "raw-4750-819166672", src: "/imagenes/_mars.nasa.gov_msl-raw-images_proj_msl_redops_ods_surface_sol_04750_opgs_edr_ncam_NRB_819166672EDR_S1200346NCAM00593M_.JPG", title: "Navcam · Sol 4750", credit: "NASA/JPL-Caltech · Navcam · Sol 4750", rarity: "comun" },
+  { id: "raw-4750-819166672-r", src: "/imagenes/_mars.nasa.gov_msl-raw-images_proj_msl_redops_ods_surface_sol_04750_opgs_edr_ncam_NRB_819166672EDR_S1200346NCAM00593M_.JPG", title: "Navcam · Sol 4750", credit: "NASA/JPL-Caltech · Navcam · Sol 4750", rarity: "comun" },
   { id: "raw-4750-819166730", src: "/imagenes/_mars.nasa.gov_msl-raw-images_proj_msl_redops_ods_surface_sol_04750_opgs_edr_ncam_NRB_819166730EDR_M1200346NCAM00579M_.JPG", title: "Navcam · Sol 4750", credit: "NASA/JPL-Caltech · Navcam · Sol 4750", rarity: "comun" },
   { id: "raw-4750-819166802", src: "/imagenes/_mars.nasa.gov_msl-raw-images_proj_msl_redops_ods_surface_sol_04750_opgs_edr_ncam_NRB_819166802EDR_M1200346NCAM00579M_.JPG", title: "Navcam · Sol 4750", credit: "NASA/JPL-Caltech · Navcam · Sol 4750", rarity: "comun" },
   { id: "raw-4750-819166828", src: "/imagenes/_mars.nasa.gov_msl-raw-images_proj_msl_redops_ods_surface_sol_04750_opgs_edr_ncam_NRB_819166828EDR_M1200346NCAM00579M_.JPG", title: "Navcam · Sol 4750", credit: "NASA/JPL-Caltech · Navcam · Sol 4750", rarity: "comun" },
@@ -41,7 +41,7 @@ export const PHOTOS: MarsPhoto[] = [
   { id: "pia26364", src: "/imagenes/video_ia/2_escena2_PIA26364_HD.jpg", title: "Talud con bloques fracturados", credit: "NASA/JPL-Caltech · Mastcam · PIA26364", rarity: "rara" },
   { id: "pia26558", src: "/imagenes/video_ia/3_escena4_PIA26558_HD.jpg", title: "Crestas minerales boxwork", credit: "NASA/JPL-Caltech · Mastcam · PIA26558", rarity: "rara" },
   { id: "pia26697", src: "/imagenes/4_muestreo_nodulos_PIA26697.jpg", title: "Nódulos de cerca", credit: "NASA/JPL-Caltech · MAHLI · PIA26697", rarity: "epica" },
-  { id: "pia26552-pano", src: "/imagenes/album/pano_PIA26552.jpg", title: "Panorámica de Mount Sharp", credit: "NASA/JPL-Caltech · Mastcam · PIA26552", rarity: "epica" },
+  { id: "pia26552-pano", src: "/imagenes/album/pano_PIA26552.jpg", title: "Panorámica de Mount Sharp", credit: "NASA/JPL-Caltech · Mastcam · PIA26552", rarity: "legendaria" },
 ];
 
 export const PHOTO_BY_ID = Object.fromEntries(PHOTOS.map((p) => [p.id, p]));
@@ -50,4 +50,5 @@ export const PHOTO_POOL: Record<Rarity, string[]> = {
   comun: PHOTOS.filter((p) => p.rarity === "comun").map((p) => p.id),
   rara: PHOTOS.filter((p) => p.rarity === "rara").map((p) => p.id),
   epica: PHOTOS.filter((p) => p.rarity === "epica").map((p) => p.id),
+  legendaria: PHOTOS.filter((p) => p.rarity === "legendaria").map((p) => p.id),
 };
