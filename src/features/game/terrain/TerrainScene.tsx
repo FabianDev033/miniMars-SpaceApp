@@ -19,11 +19,43 @@ export type Burst = { x: number; d: number; kind: number; color: string; at: num
 
 type Props = { view: View; camD: number; fog: FogPatch[]; daytime: Daytime; burst: Burst | null; spots: Spot[]; /** Clima: remolinos y tormenta, de 0 a 1 (se funden solos). */ weather: { devils: number; storm: number }; /** Animar nubes y polvo (apagado con movimiento reducido). */ animate: boolean };
 
+/** Gris neutro mientras baja la textura real. */
+const NEUTRAL = (() => {
+  const t = new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1);
+  t.needsUpdate = true;
+  return t;
+})();
+
+/** Texturas de Mastcam (arena, grava, roca en R, G, B), repetibles. Ver public/juego/mastcam.jpg. */
+function useMastcam(invalidate: () => void) {
+  const [tex, setTex] = useState<THREE.Texture>(NEUTRAL);
+  useEffect(() => {
+    let alive = true;
+    let loaded: THREE.Texture | null = null;
+    new THREE.TextureLoader().load("/juego/mastcam.jpg", (t) => {
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      t.colorSpace = THREE.NoColorSpace;
+      t.anisotropy = 4;
+      loaded = t;
+      if (alive) {
+        setTex(t);
+        invalidate();
+      } else t.dispose();
+    });
+    return () => {
+      alive = false;
+      loaded?.dispose();
+    };
+  }, [invalidate]);
+  return tex;
+}
+
 function Ground({ view, camD, fog, daytime, burst, spots, weather, animate, lite, onSlow }: Props & GroundExtra) {
   const invalidate = useThree((s) => s.invalidate);
   const gl = useThree((s) => s.gl);
   const tile = useMemo(() => bakeTile(gl), [gl]);
   useEffect(() => () => tile.dispose(), [tile]);
+  const rock = useMastcam(invalidate);
   const uniforms = useMemo(
     () => ({
       uRes: { value: new THREE.Vector2(1, 1) },
@@ -48,6 +80,7 @@ function Ground({ view, camD, fog, daytime, burst, spots, weather, animate, lite
       uLite: { value: 0 },
       uTile: { value: null as THREE.Texture | null },
       uSpots: { value: null as THREE.Texture | null },
+      uRock: { value: null as THREE.Texture | null },
       uSpotBox: { value: new THREE.Vector4(0, 0, 1, 1) },
       uDevils: { value: 0 },
       uStorm: { value: 0 },
@@ -92,6 +125,7 @@ function Ground({ view, camD, fog, daytime, burst, spots, weather, animate, lite
   }, [daytime, uniforms, invalidate]);
 
   uniforms.uTile.value = tile.texture;
+  uniforms.uRock.value = rock;
 
   useEffect(() => {
     const box = spotBox(spots);

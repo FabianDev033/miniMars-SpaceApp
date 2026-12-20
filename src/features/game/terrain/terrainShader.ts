@@ -49,7 +49,7 @@ uniform vec4 uSpot[${MAX_LIT}]; // solo niebla (3) y refugio (4); el resto va en
 // Calidad baja (GPU lenta): menos pasos, sombra corta y sin niebla volumétrica ni remolinos.
 uniform float uLite;
 uniform vec3 uBurstCol;
-uniform sampler2D uTile, uSpots;
+uniform sampler2D uTile, uSpots, uRock;
 uniform vec4 uSpotBox; // x0, d0, ancho, profundidad
 // Clima: remolinos de polvo a lo lejos (0..1) y tormenta (0..1).
 uniform float uDevils, uStorm;
@@ -107,8 +107,30 @@ void main(){
     float cr = tl.r * smoothstep(12.0, 3.0, t);
     vec3 dark = vec3(0.28, 0.14, 0.10), mid = vec3(0.62, 0.32, 0.20), light = vec3(0.86, 0.56, 0.38);
     vec3 alb = mix(dark, mid, smoothstep(0.25, 0.75, fbm(p.xz * 1.6)));
-    alb *= 0.78 + 0.4 * n2(p.xz * 11.0);
+    // Texturas reales de Mastcam (R arena, G grava, B roca): arena en lo plano entre crestas,
+    // roca en las paredes y crestas (proyección triplanar), grava en el resto. Se funden con la distancia.
+    float near = smoothstep(9.0, 2.0, t);
+    alb *= mix(0.78 + 0.4 * n2(p.xz * 11.0), 1.0, near * 0.7);
     alb = mix(alb, light, cr * 0.8);
+    if (near > 0.0){
+      float slope = 1.0 - nn.y;
+      float wRock = clamp(smoothstep(0.1, 0.35, slope) + cr * 0.55, 0.0, 1.0);
+      float wSand = (1.0 - wRock) * smoothstep(0.5, 0.15, tl.r) * smoothstep(0.62, 0.38, fbm(p.xz * 0.9 + 3.1));
+      float wGrav = max(0.0, 1.0 - wRock - wSand);
+      // Mip a mano (dentro del raymarch no hay derivadas confiables): tamaño del píxel sobre el suelo.
+      float fp = t * (uView.y / uRes.y) / uCam.z / max(dot(nn, -normalize(rd)), 0.15) * 256.0; // medio mip más nítido: grano retro
+      float sand = textureLod(uRock, p.xz * 0.45, log2(max(1.0, fp * 0.45))).r;
+      float grav = textureLod(uRock, p.xz * 0.35 + 0.37, log2(max(1.0, fp * 0.35))).g;
+      vec3 bw = nn * nn; bw /= bw.x + bw.y + bw.z;
+      float lr = log2(max(1.0, fp * 0.3));
+      float rk = textureLod(uRock, p.xz * 0.3, lr).b * bw.y;
+      if (uLite < 0.5) rk += textureLod(uRock, vec2(p.z, p.y * 2.0) * 0.3, lr).b * bw.x + textureLod(uRock, vec2(p.x, p.y * 2.0) * 0.3, lr).b * bw.z;
+      else rk += 0.5 * (bw.x + bw.z);
+      float det = sand * wSand + grav * wGrav + rk * wRock;
+      alb *= 1.0 + clamp((det - 0.5) * 2.4, -1.0, 1.0) * 0.6 * near;
+      alb *= mix(vec3(1.0), vec3(1.07, 1.0, 0.9), wSand * near * 0.6);
+      alb *= mix(vec3(1.0), vec3(0.9, 0.9, 0.98), wRock * near * 0.4);
+    }
     // Ciencia: vetas minerales claras cruzando la roca.
     alb = mix(alb, vec3(0.93, 0.88, 0.80), tl.a * sm.b);
     // Refugio: cúpula blanca sobre una plataforma gris.
