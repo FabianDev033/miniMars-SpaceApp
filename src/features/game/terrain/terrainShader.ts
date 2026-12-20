@@ -20,6 +20,8 @@
  */
 
 import { DOME_K, TILE } from "./terrainBake";
+import { RELIEF_BOX } from "./relief";
+import { WAVES_ON_REAL } from "./view";
 
 export const MAX_FOG = 6;
 /** Lugares del mapa con suelo propio (ver `spotKind` en TerrainScene). */
@@ -49,7 +51,8 @@ uniform vec4 uSpot[${MAX_LIT}]; // solo niebla (3) y refugio (4); el resto va en
 // Calidad baja (GPU lenta): menos pasos, sombra corta y sin niebla volumétrica ni remolinos.
 uniform float uLite;
 uniform vec3 uBurstCol;
-uniform sampler2D uTile, uSpots, uRock;
+uniform sampler2D uTile, uSpots, uRock, uRelief;
+uniform float uReliefOn;
 uniform vec4 uSpotBox; // x0, d0, ancho, profundidad
 // Clima: remolinos de polvo a lo lejos (0..1) y tormenta (0..1).
 uniform float uDevils, uStorm;
@@ -70,11 +73,16 @@ vec4 tileAt(vec2 p){ return textureLod(uTile, p / ${TILE.toFixed(1)}, 0.0); } //
 vec4 spotAt(vec2 p){ vec2 uv = (p - uSpotBox.xy) / uSpotBox.zw;
   if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return vec4(0.0);
   vec4 s = textureLod(uSpots, uv, 0.0); return vec4(s.r / ${DOME_K.toFixed(1)}, s.g * 2.0, s.b, s.a); } // cúpula, alto extra, ciencia, cresta grande
+// Relieve real (HiRISE, ver relief.ts): R cerca, G lejos. Afuera del recorte vale 0.
+vec2 reliefAt(vec2 p){ vec2 uv = ((p - vec2(${RELIEF_BOX.x0.toFixed(1)}, ${RELIEF_BOX.d0.toFixed(1)})) / ${RELIEF_BOX.step.toFixed(2)} + 0.5) / vec2(${RELIEF_BOX.w.toFixed(1)}, ${RELIEF_BOX.h.toFixed(1)});
+  return textureLod(uRelief, uv, 0.0).rg; }
+float ground(vec2 p){ if (uReliefOn < 0.5) return elevS(p);
+  vec2 r = reliefAt(p); return r.x + ${WAVES_ON_REAL.toFixed(2)} * elevS(p) + r.y * smoothstep(4.0, 14.0, p.y - uCamD); }
 float big(vec2 p){ float dm = length(vec2(p.x - 20.0, p.y - 44.0)); float rim = dm - 60.0;
   return 3.6 * exp(-dm * dm / 100.0) + 0.9 * exp(-dm * dm / 600.0) + 1.8 * exp(-rim * rim / 50.0); }
 float H(vec2 p, float detail){ vec4 tl = tileAt(p), sm = spotAt(p);
-  float h = elevS(p) + big(p) + 0.024 * (1.0 + sm.g) * tl.r + sm.r + sm.a * (0.03 + 0.09 * tl.g);
-  if (detail > 0.0) h += sm.a * 0.025 * tl.b + (n2(p * 7.0) - 0.5) * 0.018 + (n2(p * 26.0) - 0.5) * 0.006 + (fbm(p * 0.35) - 0.5) * 0.3 * smoothstep(8.0, 25.0, p.y - uCamD);
+  float h = ground(p) + big(p) + 0.024 * (1.0 + sm.g) * tl.r + sm.r + sm.a * (0.03 + 0.09 * tl.g);
+  if (detail > 0.0) h += sm.a * 0.025 * tl.b + (n2(p * 7.0) - 0.5) * 0.018 + (n2(p * 26.0) - 0.5) * 0.006 + (fbm(p * 0.35) - 0.5) * (0.3 - 0.2 * uReliefOn) * smoothstep(8.0, 25.0, p.y - uCamD);
   return h; }
 
 void main(){

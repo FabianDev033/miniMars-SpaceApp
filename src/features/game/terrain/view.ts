@@ -1,4 +1,5 @@
 import type { MapNode } from "~/domain/game/map";
+import { getRelief, reliefNear } from "./relief";
 
 /**
  * Cámara del terreno. La misma cuenta la hacen el shader (para dibujar el
@@ -35,11 +36,20 @@ export function nodeWorld(node: Pick<MapNode, "x" | "layer">): WorldPoint {
   return { x: (node.x - 0.5) * MAP_WIDTH, d: node.layer * LAYER_DEPTH };
 }
 
-/** Relieve suave del suelo. Tiene que ser igual a `elevS` del shader. */
-export function elevation(x: number, d: number) {
+/** Ondulación procedural. Tiene que ser igual a `elevS` del shader. */
+function waves(x: number, d: number) {
   const u = x / ELEV_W + 0.5;
   const v = d / ELEV_D;
   return (0.5 * Math.sin(u * 4.1 + v * 2.3) + 0.3 * Math.sin(u * 9.7 - v * 6.1) + 0.2 * Math.sin(v * 13 + u * 2)) * RELIEF;
+}
+
+/** Cuánto de la ondulación procedural queda encima del relieve real (igual que `ground` del shader). */
+export const WAVES_ON_REAL = 0.3;
+
+/** Altura del suelo donde se apoyan balizas y caminos: el relieve real de HiRISE si ya llegó. */
+export function elevation(x: number, d: number) {
+  const r = getRelief();
+  return r ? reliefNear(r, x, d) + WAVES_ON_REAL * waves(x, d) : waves(x, d);
 }
 
 export type ScreenPoint = { x: number; y: number; depth: number };
