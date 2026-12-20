@@ -1,7 +1,7 @@
 "use client";
 
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { RETRO_DITHER, RETRO_PIXEL } from "../../home/scene/retro";
 import type { Daytime } from "./daytime";
@@ -54,6 +54,14 @@ function Ground({ view, camD, fog, daytime, burst, spots, weather, animate, lite
       uBurstCol: { value: new THREE.Color() },
     }),
     [],
+  );
+  /* r3f copia cada uniform al material ({ ...u }), así que un número que se cambia acá no le llegaría:
+     el material usa directamente este objeto. */
+  const bindUniforms = useCallback(
+    (m: THREE.ShaderMaterial | null) => {
+      if (m) m.uniforms = uniforms;
+    },
+    [uniforms],
   );
   const buf = useMemo(() => new THREE.Vector2(), []);
 
@@ -138,7 +146,7 @@ function Ground({ view, camD, fog, daytime, burst, spots, weather, animate, lite
   return (
     <mesh frustumCulled={false}>
       <planeGeometry args={[2, 2]} />
-      <shaderMaterial vertexShader={terrainVertex} fragmentShader={terrainFragment} uniforms={uniforms} depthTest={false} depthWrite={false} />
+      <shaderMaterial ref={bindUniforms} vertexShader={terrainVertex} fragmentShader={terrainFragment} uniforms={uniforms} depthTest={false} depthWrite={false} />
     </mesh>
   );
 }
