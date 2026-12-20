@@ -3,6 +3,7 @@ import type { MapNode } from "~/domain/game/map";
 import { isTuned } from "~/domain/game/progress";
 import { KINDS, type StopKind, faceColor, isGoal } from "~/domain/game/rules";
 import { Icon } from "../icons";
+import { useRelief } from "./relief";
 import { type View, type WorldPoint, beaconScale, nodeWorld, pathD, project } from "./view";
 
 type Props = {
@@ -54,6 +55,7 @@ const SHARP = { x: 20, d: 44, top: 4.5 };
 
 /** Lo que se dibuja encima del suelo: caminos, balizas, el jugador y los botones para moverse. */
 export function TerrainOverlay({ view, run, camD, player, walking, progress, onMove, onPreview }: Props) {
+  useRelief(); // al llegar el relieve real, las balizas se vuelven a apoyar en el suelo
   const { map } = run;
   const nodes = Object.values(map.nodes);
   const open = new Set(walking ? [] : choices(run).map((n) => n.id));

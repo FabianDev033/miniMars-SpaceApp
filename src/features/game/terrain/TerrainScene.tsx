@@ -8,6 +8,7 @@ import type { Daytime } from "./daytime";
 import { bakeSpots, bakeTile, spotBox } from "./terrainBake";
 import { MAX_FOG, MAX_LIT, terrainFragment, terrainVertex } from "./terrainShader";
 import type { View } from "./view";
+import { RELIEF_BOX, type Relief, useRelief } from "./relief";
 
 export type FogPatch = { x: number; d: number };
 
@@ -50,12 +51,37 @@ function useMastcam(invalidate: () => void) {
   return tex;
 }
 
+/** El relieve real como textura RG de medio float (filtrable en WebGL2), igual que lo lee el JS. */
+function useReliefTexture(invalidate: () => void) {
+  const relief = useRelief();
+  const tex = useMemo(() => (relief ? reliefTexture(relief) : null), [relief]);
+  useEffect(() => {
+    invalidate();
+    return () => tex?.dispose();
+  }, [tex, invalidate]);
+  return tex;
+}
+
+function reliefTexture(r: Relief) {
+  const { w, h } = RELIEF_BOX;
+  const data = new Uint16Array(w * h * 2);
+  for (let i = 0; i < w * h; i++) {
+    data[2 * i] = THREE.DataUtils.toHalfFloat(r.near[i]!);
+    data[2 * i + 1] = THREE.DataUtils.toHalfFloat(r.far[i]!);
+  }
+  const t = new THREE.DataTexture(data, w, h, THREE.RGFormat, THREE.HalfFloatType);
+  t.minFilter = t.magFilter = THREE.LinearFilter;
+  t.needsUpdate = true;
+  return t;
+}
+
 function Ground({ view, camD, fog, daytime, burst, spots, weather, animate, lite, onSlow }: Props & GroundExtra) {
   const invalidate = useThree((s) => s.invalidate);
   const gl = useThree((s) => s.gl);
   const tile = useMemo(() => bakeTile(gl), [gl]);
   useEffect(() => () => tile.dispose(), [tile]);
   const rock = useMastcam(invalidate);
+  const relief = useReliefTexture(invalidate);
   const uniforms = useMemo(
     () => ({
       uRes: { value: new THREE.Vector2(1, 1) },
@@ -81,6 +107,8 @@ function Ground({ view, camD, fog, daytime, burst, spots, weather, animate, lite
       uTile: { value: null as THREE.Texture | null },
       uSpots: { value: null as THREE.Texture | null },
       uRock: { value: null as THREE.Texture | null },
+      uRelief: { value: null as THREE.Texture | null },
+      uReliefOn: { value: 0 },
       uSpotBox: { value: new THREE.Vector4(0, 0, 1, 1) },
       uDevils: { value: 0 },
       uStorm: { value: 0 },
@@ -126,6 +154,8 @@ function Ground({ view, camD, fog, daytime, burst, spots, weather, animate, lite
 
   uniforms.uTile.value = tile.texture;
   uniforms.uRock.value = rock;
+  uniforms.uRelief.value = relief ?? NEUTRAL;
+  uniforms.uReliefOn.value = relief ? 1 : 0;
 
   useEffect(() => {
     const box = spotBox(spots);
