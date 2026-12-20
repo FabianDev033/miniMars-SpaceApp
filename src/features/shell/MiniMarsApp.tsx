@@ -41,6 +41,14 @@ export function MiniMarsApp() {
   screenRef.current = screen;
 
   useEffect(() => setWebgl(supportsWebGL()), []);
+
+  // En el juego el terreno tapa todo: el planeta deja de dibujarse cuando termina el fundido.
+  const [homeHidden, setHomeHidden] = useState(false);
+  useEffect(() => {
+    if (screen !== "game") return setHomeHidden(false);
+    const id = window.setTimeout(() => setHomeHidden(true), 1500);
+    return () => window.clearTimeout(id);
+  }, [screen]);
   useEffect(() => () => timers.current.forEach((id) => window.clearTimeout(id)), []);
 
   const go = useCallback(
@@ -87,7 +95,7 @@ export function MiniMarsApp() {
   return (
     <MotionConfig reducedMotion="user">
       <main className="relative h-dvh w-full overflow-hidden bg-void text-ink">
-        {webgl === true && <HomeScene phase={phase} reduceMotion={reduceMotion} galeLabel={galeLabel} pulse={pulse} />}
+        {webgl === true && !homeHidden && <HomeScene phase={phase} reduceMotion={reduceMotion} galeLabel={galeLabel} pulse={pulse} />}
         {webgl === true && (
           // Scanlines muy suaves sobre la escena (parte del retro sutil).
           <div
@@ -123,7 +131,7 @@ export function MiniMarsApp() {
             {screen === "crater" && <CraterPanel onBack={back} onEnter={() => go("explorer")} />}
             {screen === "explorer" && <Explorer onBack={back} onPlay={() => go("launch")} />}
             {screen === "launch" && <LaunchPanel onBack={back} onContinue={() => go("game")} />}
-            {screen === "game" && <GameScreen onExit={() => go("home")} />}
+            {screen === "game" && <GameScreen onExit={() => go("home")} webgl={webgl === true} />}
           </motion.div>
         </AnimatePresence>
 

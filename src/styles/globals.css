@@ -24,3 +24,9 @@ input {
 button:disabled {
   cursor: not-allowed;
 }
+
+@keyframes dice-spin {
+  0% { transform: perspective(300px) rotateX(0) rotateY(0); }
+  50% { transform: perspective(300px) rotateX(180deg) rotateY(90deg); }
+  100% { transform: perspective(300px) rotateX(360deg) rotateY(180deg); }
+}
