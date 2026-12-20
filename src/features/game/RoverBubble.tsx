@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useRef } from "react";
 import type { Mood } from "./hints";
 
-const EYES: Record<Mood, ReactNode> = {
+export const EYES: Record<Mood, ReactNode> = {
   ok: (
     <>
       <circle cx="9" cy="12" r="1.4" fill="currentColor" />

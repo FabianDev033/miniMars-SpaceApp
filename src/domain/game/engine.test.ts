@@ -153,8 +153,11 @@ describe("salida", () => {
   it("el refugio recarga burbujas sin pasar del tanque", () => {
     for (let seed = 1; seed < 120; seed++) {
       let s = startRun(seed);
-      s = moveTo(s, choices(s)[0]!.id);
-      s = { ...s, status: "map", roll: null, o2: 4 };
+      for (let i = 0; i < 2; i++) {
+        s = moveTo(s, choices(s).find((n) => n.kind !== "refugio")!.id);
+        s = { ...s, status: "map", roll: null };
+      }
+      s = { ...s, o2: 4 };
       const refuge = choices(s).find((n) => n.kind === "refugio");
       if (!refuge) continue;
       s = moveTo(s, refuge.id);
@@ -162,7 +165,7 @@ describe("salida", () => {
       expect(s.o2).toBe(6);
       return;
     }
-    throw new Error("ningún mapa tuvo refugio en la capa 2");
+    throw new Error("ningún mapa tuvo refugio en la capa 3");
   });
 
   it("volver a tiempo guarda las estrellas; misión suma el bonus", () => {

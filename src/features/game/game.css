@@ -81,3 +81,5 @@
 @media (prefers-reduced-motion: reduce) {
   .mg *, .mg *::before, .mg *::after, .mg { animation: none !important; transition: none !important; }
 }
+.mg .chip.tuned { outline: 1px solid #9fcbc4; outline-offset: 1px; }
+.mg .stop.boss { border-color: rgba(227, 201, 156, 0.45); }
