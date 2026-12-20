@@ -5,6 +5,8 @@
  * fondo, sombras del sol bajo y polvo hacia el horizonte. Donde no hay datos
  * (niebla) se tiñe de lila.
  *
+ * La luz depende de la hora del día de la salida (uniforms uSun..., daytime.ts).
+ *
  * Con `uTime` pasan sombras de nubes y polvo rasante, así el suelo se ve vivo.
  *
  * El retro es el mismo del home: canvas a baja resolución + dithering Bayer.
@@ -24,6 +26,9 @@ uniform float uCamD;
 uniform float uDither;
 uniform float uTime;
 uniform vec4 uFog[${MAX_FOG}];
+// Hora del día (ver daytime.ts).
+uniform vec3 uSun, uSunCol, uAmb, uSkyLo, uGlow, uHaze;
+uniform float uGlowK, uFogK, uStars, uMist;
 
 const float CAMH = 0.65, PI = 3.14159265;
 const float BAYER[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
@@ -57,6 +62,8 @@ void main(){
     if (t > 130.0 || p.y > 6.0) break;
   }
   vec3 col;
+  vec3 L = normalize(uSun);
+  float sd = max(dot(normalize(rd), L), 0.0);
   if (hit){
     float a = lt, b = t;
     for (int i = 0; i < 6; i++){ float m = 0.5 * (a + b); vec3 p = ro + rd * m; if (p.y - H(p.xz, 1.0) < 0.0) b = m; else a = m; }
@@ -64,36 +71,41 @@ void main(){
     float e = 0.004 * max(1.0, t);
     float hc = H(p.xz, 1.0);
     vec3 nn = normalize(vec3(hc - H(p.xz + vec2(e, 0.0), 1.0), e, hc - H(p.xz + vec2(0.0, e), 1.0)));
-    vec3 L = normalize(vec3(-0.65, 0.34, 0.55));
     float lam = max(dot(nn, L), 0.0);
     float sh = 1.0, st = 0.02; vec3 sp = vec3(p.x, hc + 0.003, p.z);
-    for (int i = 0; i < 18; i++){ vec3 q = sp + L * st; float d = q.y - H(q.xz, 0.0); sh = min(sh, clamp(10.0 * d / st, 0.0, 1.0)); st += 0.03 + st * 0.15; if (st > 3.0) break; }
+    for (int i = 0; i < 24; i++){ vec3 q = sp + L * st; float d = q.y - H(q.xz, 0.0); sh = min(sh, clamp(10.0 * d / st, 0.0, 1.0)); st += 0.03 + st * 0.15; if (st > 5.0) break; }
     float cr = crest(p.xz) * smoothstep(12.0, 3.0, t);
     vec3 dark = vec3(0.28, 0.14, 0.10), mid = vec3(0.62, 0.32, 0.20), light = vec3(0.86, 0.56, 0.38);
     vec3 alb = mix(dark, mid, smoothstep(0.25, 0.75, fbm(p.xz * 1.6)));
     alb *= 0.78 + 0.4 * n2(p.xz * 11.0);
     alb = mix(alb, light, cr * 0.8);
-    col = alb * (0.07 + 1.0 * lam * (0.25 + 0.75 * sh));
+    col = alb * (uAmb * (0.6 + 0.6 * nn.y) + uSunCol * lam * (0.25 + 0.75 * sh));
     col += LILAC * 0.025 * nn.y;
     // Sombras de nubes de polvo que viajan con el viento y polvo rasante.
     float cs = fbm(p.xz * 0.22 + vec2(uTime * 0.05, uTime * 0.018));
     col *= 0.74 + 0.36 * smoothstep(0.32, 0.68, cs);
     float gust = fbm(vec2(p.x * 0.9 - uTime * 0.35, p.z * 2.2 + uTime * 0.05));
-    col = mix(col, vec3(0.55, 0.33, 0.24), smoothstep(0.55, 0.85, gust) * 0.18 * smoothstep(1.0, 6.0, t));
+    col = mix(col, uHaze * 1.6, smoothstep(0.55, 0.85, gust) * 0.18 * smoothstep(1.0, 6.0, t));
     for (int i = 0; i < ${MAX_FOG}; i++){
       vec2 fd = (p.xz - uFog[i].xy) * vec2(1.0, 1.6);
       float fk = exp(-dot(fd, fd) / 0.09) * uFog[i].z;
       col = mix(col, vec3(0.40, 0.38, 0.52), clamp(fk * 0.75, 0.0, 0.75));
     }
-    float fog = 1.0 - exp(-t * 0.028);
+    // Neblina baja de la mañana en los pozos.
+    float low = smoothstep(0.02, -0.06, hc - elevS(p.xz) * 0.2);
+    float mf = fbm(p.xz * 0.6 + vec2(uTime * 0.02, 0.0));
+    col = mix(col, uHaze * 1.5, uMist * low * smoothstep(0.3, 0.8, mf) * 0.45 * smoothstep(0.8, 4.0, t));
+    float fog = 1.0 - exp(-t * uFogK);
     float haze = 0.85 + 0.3 * fbm(vec2(px.x * 0.004 - uTime * 0.03, px.y * 0.012));
-    col = mix(col, vec3(0.30, 0.17, 0.16) * haze, fog * 0.9);
+    col = mix(col, uHaze * haze + uGlow * pow(sd, 6.0) * uGlowK * 0.6, fog * 0.9);
   } else {
     float up = clamp((uCam.y + 30.0 - px.y) / (uView.y * 0.29), 0.0, 1.0);
-    col = mix(vec3(0.27, 0.15, 0.15), VOID, pow(up, 0.55));
-    vec2 q0 = px - vec2(uView.x * 0.8, uView.y * 0.13); col += LILAC * 0.08 * exp(-dot(q0, q0) / (uView.y * uView.y * 0.2));
+    col = mix(uSkyLo, VOID, pow(up, 0.55));
+    col += uGlow * uGlowK * (0.45 * pow(sd, 90.0) + 0.22 * pow(sd, 8.0)) * (1.0 - up * 0.5);
+    col += uSunCol * smoothstep(0.99975, 0.99988, sd) * 0.9;
+    vec2 q0 = px - vec2(uView.x * 0.8, uView.y * 0.13); col += LILAC * 0.08 * exp(-dot(q0, q0) / (uView.y * uView.y * 0.2)) * (1.0 - uGlowK * 0.5);
     float s = h2(floor(px / 1.5) + 7.0);
-    if (s > 0.9975) col += vec3(0.9) * (s - 0.9975) / 0.0025 * up;
+    if (s > 0.9975) col += vec3(0.9) * (s - 0.9975) / 0.0025 * up * uStars;
   }
   col = pow(col, vec3(0.95));
   if (uDither > 0.0){

@@ -22,6 +22,7 @@ import { cameraFor, makeView, nodeWorld } from "./terrain/view";
 import { addPhoto, useProfile } from "./useProfile";
 import { useRun } from "./useRun";
 import { useWalk } from "./useWalk";
+import { daytimeFor } from "./terrain/daytime";
 import "./game.css";
 
 const TerrainScene = dynamic(() => import("./terrain/TerrainScene"), { ssr: false });
@@ -269,6 +270,7 @@ export function GameScreen({ onExit, webgl }: Props) {
     if (on) window.setTimeout(() => sfx.on(), 0);
   };
 
+  const daytime = daytimeFor(run.seed);
   const showStop = run.status === "stop" && !walking;
   const canReturn = run.status === "map" && !walking && run.at !== run.map.baseId;
   const steps = returnCost(run);
@@ -277,7 +279,7 @@ export function GameScreen({ onExit, webgl }: Props) {
     <div ref={root} className="mg absolute inset-0 overflow-hidden bg-void">
       <div aria-hidden className="absolute inset-0" style={{ background: "linear-gradient(#0B0C16 0%, #0B0C16 16%, #3A1F1E 28%, #2A1715 28.2%, #140D12 100%)" }} />
       <div ref={world} className="world">
-        {webgl && <TerrainScene view={view} camD={camD} fog={fog} animate={!reduceMotion} />}
+        {webgl && <TerrainScene view={view} camD={camD} fog={fog} daytime={daytime} animate={!reduceMotion} />}
         <Dust walking={walkingRef} paused={reduceMotion} />
         <div
           aria-hidden
