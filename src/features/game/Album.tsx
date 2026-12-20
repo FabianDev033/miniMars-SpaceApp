@@ -4,6 +4,7 @@ import Image from "next/image";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type MarsPhoto, PHOTOS, RARITY_ORDER, type Rarity } from "~/data/photos";
 import { RARITY } from "./Sheets";
+import { ZoomView } from "./ZoomView";
 import type { Profile } from "./useProfile";
 
 const NAMES: Record<Rarity, { one: string; many: string; where: string }> = {
@@ -168,8 +169,8 @@ function Viewer({ list, id, profile, onMove, onClose }: { list: MarsPhoto[]; id:
   const nav = "grid h-11 min-w-11 place-items-center rounded-md text-lg text-soft hover:bg-[#171A29] hover:text-ink";
   return (
     <div className="fixed inset-0 z-40 grid grid-rows-[1fr_auto] bg-[rgba(6,7,13,.97)]" role="dialog" aria-modal="true" aria-label={photo.title}>
-      <div className="relative m-4 mb-0 min-h-0 md:m-7 md:mb-0" onClick={onClose}>
-        <Image key={photo.id} src={photo.src} alt={photo.title} fill sizes="100vw" className="object-contain" />
+      <div className="relative m-4 mb-0 min-h-0 md:m-7 md:mb-0">
+        <ZoomView photo={photo} onBackdrop={onClose} />
       </div>
       <div className="mx-auto flex w-full max-w-[1400px] flex-wrap items-end justify-between gap-4 px-4 pb-6 pt-5 md:px-7">
         <div>
