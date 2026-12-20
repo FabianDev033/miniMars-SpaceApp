@@ -41,6 +41,38 @@ const PATHS = {
     </>
   ),
   objetivo: <path d="M6 21V4M6 4h11l-2.5 3.5L17 11H6" />,
+  jefe: <path d="M3 19l5.5-9 4 5 3-4.5L21 19zM14 2.5l-2 4h3l-2 4" />,
+  shield: <path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z" />,
+  lock: (
+    <>
+      <rect x="5" y="11" width="14" height="9" rx="2" />
+      <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+    </>
+  ),
+  check: <path d="M5 12.5l4.5 4.5L19 7.5" />,
+  tank: (
+    <>
+      <rect x="7" y="5" width="10" height="15" rx="4" />
+      <path d="M10 5V3h4v2M7 11h10" />
+    </>
+  ),
+  boots: <path d="M7 3h5v9l6 3.5c1.2.7 1.5 2 1.5 3.5H5V3M5 16h14" />,
+  visor: <path d="M4 12a8 8 0 0 1 16 0v3a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3zM7.5 11.5h9" />,
+  tune: (
+    <>
+      <rect x="4" y="4" width="16" height="16" rx="4" />
+      <circle cx="9" cy="9" r="1" fill="currentColor" />
+      <circle cx="15" cy="15" r="1" fill="currentColor" />
+      <circle cx="15" cy="9" r="1" fill="currentColor" />
+    </>
+  ),
+  cam: (
+    <>
+      <path d="M3.5 8h3.2l1.8-2.8h7l1.8 2.8h3.2v11h-17z" />
+      <circle cx="12" cy="13.2" r="3.4" />
+    </>
+  ),
+  back: <path d="M15 5l-7 7 7 7" />,
   astro: <path d="M4.5 12a5.5 5.5 0 0 1 11 0v4h-11zM7.5 11.5h5M10 3v3" />,
   bubble: (
     <>

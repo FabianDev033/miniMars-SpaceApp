@@ -2,6 +2,7 @@
 
 import { useCallback, useReducer } from "react";
 import { type RunConfig, type RunState, bank, leaveStop, moveTo, returnToBase, roll, startRun } from "~/domain/game/engine";
+import { type Levels, NO_LEVELS } from "~/domain/game/progress";
 
 type Action =
   | { type: "move"; nodeId: string }
@@ -25,7 +26,7 @@ function reducer(state: RunState, action: Action): RunState {
     case "return":
       return returnToBase(state);
     case "restart":
-      return startRun(action.seed);
+      return startRun(action.seed, state.trip, state.levels);
     case "load":
       return action.state;
   }
@@ -34,8 +35,8 @@ function reducer(state: RunState, action: Action): RunState {
 export const newSeed = () => Math.floor(Math.random() * 2 ** 31);
 
 /** Estado de una salida, con las acciones del motor. */
-export function useRun() {
-  const [run, dispatch] = useReducer(reducer, undefined, () => startRun(newSeed()));
+export function useRun(trip = 0, levels: Levels = NO_LEVELS) {
+  const [run, dispatch] = useReducer(reducer, undefined, () => startRun(newSeed(), trip, levels));
   return {
     run,
     move: useCallback((nodeId: string) => dispatch({ type: "move", nodeId }), []),

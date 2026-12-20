@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
-import { type RunState, canBank, canRoll } from "~/domain/game/engine";
-import { type Face, FACES, KINDS, type StopKind, TIERS, faceColor } from "~/domain/game/rules";
+import { type RunState, atBoss, busted, canBank, canRoll, returnCost } from "~/domain/game/engine";
+import { isTuned } from "~/domain/game/progress";
+import { BOSS_TARGET, type Face, FACES, KINDS, type StopKind, TIERS, faceColor, isGoal } from "~/domain/game/rules";
 import { Icon } from "./icons";
 
 export type Rolling = { index: number; face: Face; tense: boolean };
@@ -41,7 +42,10 @@ export function StopPanel({ run, rolling, photoWait, onRoll, onBank, onLeave }: 
 
   const last = !rolling && run.roll ? run.roll : null;
   const lastFace = last ? FACES[last.face] : null;
-  const boom = last?.face === "boom";
+  const boom = last !== null && busted(run);
+  const shielded = last?.shielded === true;
+  const won = last?.won === true;
+  const boss = atBoss(run);
   const ready = canRoll(run) && !rolling && !photoWait;
   const firstRoll = run.roll === null;
 
@@ -56,7 +60,11 @@ export function StopPanel({ run, rolling, photoWait, onRoll, onBank, onLeave }: 
   if (rolling) hint = rolling.tense ? "…" : "Rodando…";
   else if (photoWait) hint = "¡Foto!";
   else if (firstRoll) hint = "Tocá el dado para tirar";
+  else if (won) hint = "Ahora volvé a la base para cobrar el premio.";
+  else if (boom && boss) hint = `Te quedan ${run.o2} burbujas y volver cuesta ${returnCost(run)}.`;
   else if (boom) hint = "Lo de la mochila sigue a salvo.";
+  else if (shielded) hint = run.shield ? `El escudo aguantó. Le queda ${run.shield}.` : "El escudo aguantó. Ya no le quedan.";
+  else if (boss) hint = `2 caras de 6 son polvo. Te faltan ${BOSS_TARGET - run.pot}.`;
   else if (kind.hidden) hint = knownBooms ? `Ya viste ${knownBooms} cara${knownBooms > 1 ? "s" : ""} de polvo. ¿Habrá más?` : "¿Cuántas caras de polvo tiene? Ni idea.";
   else if (booms === 0) hint = "Este dado no tiene polvo, pero cada resbalón gasta una burbuja.";
   else hint = `Si arriesgás, ${booms === 1 ? "1 cara de 6 te hace" : `${booms} caras de 6 te hacen`} perder lo de acá.`;
@@ -66,15 +74,26 @@ export function StopPanel({ run, rolling, photoWait, onRoll, onBank, onLeave }: 
   return (
     <section
       aria-label={`Parada: ${kind.name}`}
-      className={`stop card absolute right-7 top-1/2 flex w-[340px] -translate-y-1/2 flex-col items-center gap-3.5 !rounded-[20px] !p-5 ${kind.hidden ? "fog" : ""}`}
+      className={`stop card absolute right-7 top-1/2 flex w-[340px] -translate-y-1/2 flex-col items-center gap-3.5 !rounded-[20px] !p-5 ${kind.hidden ? "fog" : ""} ${boss ? "boss" : ""}`}
     >
       <h2 className="m-0 flex items-center gap-2.5 font-display text-xl font-semibold">
-        <span className="kind" style={{ "--kc": node.kind === "objetivo" ? "#E3C99C" : "#C4BFE6" } as React.CSSProperties}>
+        <span className="kind" style={{ "--kc": isGoal(node.kind) ? "#E3C99C" : "#C4BFE6" } as React.CSSProperties}>
           <Icon name={node.kind} size={22} />
         </span>
         {kind.name}
       </h2>
       <p className="-mt-2 text-center text-[13px] text-soft">{kind.sub}</p>
+      {boss && (
+        <div className="flex w-full flex-col gap-1.5" role="meter" aria-label="Tormenta" aria-valuemin={0} aria-valuemax={BOSS_TARGET} aria-valuenow={run.boss ? BOSS_TARGET : run.pot}>
+          <div className="flex justify-between font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
+            <span>Tormenta</span>
+            <span>{run.boss ? "vencida" : `${run.pot} de ${BOSS_TARGET}`}</span>
+          </div>
+          <div className="h-1.5 overflow-hidden rounded-full bg-[#262A40]">
+            <i className="block h-full bg-[#E3C99C] transition-[width] duration-500" style={{ width: `${Math.min(100, ((run.boss ? BOSS_TARGET : run.pot) / BOSS_TARGET) * 100)}%` }} />
+          </div>
+        </div>
+      )}
 
       <div className="flex gap-1.5">
         {die.map((f, i) =>
@@ -85,7 +104,7 @@ export function StopPanel({ run, rolling, photoWait, onRoll, onBank, onLeave }: 
           ) : (
             <span
               key={i}
-              className={`chip lg ${last?.index === i ? "hit" : ""}`}
+              className={`chip lg ${last?.index === i ? "hit" : ""} ${isTuned(node.kind, i, run.levels) ? "tuned" : ""}`}
               style={{ "--tc": faceColor(f) } as React.CSSProperties}
               title={`${TIERS[FACES[f].tier].name} · ${FACES[f].name}: ${FACES[f].what}`}
             >
@@ -116,8 +135,8 @@ export function StopPanel({ run, rolling, photoWait, onRoll, onBank, onLeave }: 
 
       <div className="min-h-5">
         {lastFace && (
-          <span key={`${run.rng}`} className="tier" style={{ "--tc": faceColor(last!.face) } as React.CSSProperties}>
-            {TIERS[lastFace.tier].name.toUpperCase()} · {lastFace.name}
+          <span key={`${run.rng}`} className="tier" style={{ "--tc": shielded ? "#9FCBC4" : faceColor(last!.face) } as React.CSSProperties}>
+            {shielded ? "ESCUDO · POLVO BLOQUEADO" : won ? "TORMENTA VENCIDA" : `${TIERS[lastFace.tier].name.toUpperCase()} · ${lastFace.name}`}
           </span>
         )}
       </div>
@@ -132,7 +151,20 @@ export function StopPanel({ run, rolling, photoWait, onRoll, onBank, onLeave }: 
 
       {!rolling && !photoWait && !firstRoll && (
         <div className="flex w-full gap-2.5">
-          {boom ? (
+          {won ? (
+            <button type="button" autoFocus onClick={onLeave} className="min-h-12 flex-1 rounded-xl border border-[#9FCBC4] bg-[#12292A] font-semibold text-[#DDF0EC] hover:bg-[#173335]">
+              Seguir
+            </button>
+          ) : boom && boss ? (
+            <>
+              <button type="button" onClick={onRoll} disabled={!ready} className="min-h-12 flex-1 rounded-xl border border-lilac bg-[#171629] font-semibold hover:bg-[#1F1D36]">
+                Reintentar
+              </button>
+              <button ref={bankBtn} type="button" onClick={onLeave} className="min-h-12 flex-1 rounded-xl border border-[#9FCBC4] bg-[#12292A] font-semibold text-[#DDF0EC] hover:bg-[#173335]">
+                Retirarse
+              </button>
+            </>
+          ) : boom ? (
             <button type="button" onClick={onLeave} className="min-h-12 flex-1 rounded-xl border border-lilac bg-[#171629] font-semibold hover:bg-[#1F1D36]">
               Seguir
             </button>
@@ -148,7 +180,7 @@ export function StopPanel({ run, rolling, photoWait, onRoll, onBank, onLeave }: 
                 disabled={!canBank(run)}
                 className="flex min-h-12 flex-1 items-center justify-center gap-2 rounded-xl border border-[#9FCBC4] bg-[#12292A] font-semibold text-[#DDF0EC] hover:bg-[#173335]"
               >
-                Guardar {run.pot} <Icon name="star" size={16} />
+                {boss ? "Retirarse con" : "Guardar"} {run.pot} <Icon name="star" size={16} />
               </button>
             </>
           )}

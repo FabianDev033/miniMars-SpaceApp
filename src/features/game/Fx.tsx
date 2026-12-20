@@ -47,7 +47,7 @@ export function Dust({ walking, paused }: { walking: RefObject<boolean>; paused:
   return <canvas ref={ref} aria-hidden className="dust" />;
 }
 
-export type ToastMsg = { id: number; text: string; icon?: "star" | "bubble" | "boom"; color: string };
+export type ToastMsg = { id: number; text: string; icon?: "star" | "bubble" | "boom" | "shield"; color: string };
 
 export function Toast({ msg }: { msg: ToastMsg | null }) {
   if (!msg) return null;

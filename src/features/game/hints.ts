@@ -23,6 +23,9 @@ export const SAY = {
   reroll: ["¿Otra? Me gusta tu estilo.", "Ay ay ay, allá vamos…", "Tirá, tirá. Yo no miro."],
   next: ["¿Para dónde vamos? Mirá el dado de cada baliza antes de elegir.", "Elegí la próxima baliza, o volvemos con lo que hay."],
   refugio: ["¡Un refugio! Recargamos burbujas. Aire de primera, cosecha marciana."],
+  shield: ["¡El escudo aguantó! Ni un grano de polvo se llevó nada.", "Placas arriba. Esa ráfaga no pasó.", "Escudo activado. Me siento invencible. Casi."],
+  bossboom: ["¡La tormenta nos barrió todo! Y encima me hizo toser.", "Ráfaga de las grandes. Perdimos una burbuja.", "Casi, casi. ¿Otra vez o nos vamos?"],
+  bosswin: ["¡LE GANAMOS A LA TORMENTA! Voy a contarlo en todos los foros de rovers.", "¡Tormenta vencida! Ahora volvamos, que esto no se festeja sin aire."],
 } satisfies Record<string, string[]>;
 
 export const FACE_MOOD: Record<Face, Mood> = { boom: "shock", oops: "worry", star: "happy", star2: "happy", star3: "happy", x2: "happy", photo: "happy" };
@@ -32,6 +35,7 @@ export const pick = <T,>(list: readonly T[]) => list[Math.floor(Math.random() * 
 /** Lo que dice el rover cuando volvés a elegir camino. */
 export function mapHint(run: RunState, after: "bank" | "boom" | "refill" | "start"): { text: string; mood: Mood } {
   const left = run.o2 - returnCost(run);
+  if (run.at === run.map.goalId && !run.mission) return { text: "La tormenta sigue ahí. Otra vez será. Volvamos con lo que hay.", mood: "worry" };
   if (run.at === run.map.goalId) return { text: "¡Misión cumplida! Ahora a casa, que el álbum no se llena solo.", mood: "happy" };
   if (left < 0) return { text: "Ya no nos alcanza el aire para volver. Si querés, pido rescate… pero perdemos las estrellas.", mood: "worry" };
   if (left <= 1 && run.at !== run.map.baseId)
