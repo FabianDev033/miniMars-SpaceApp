@@ -111,7 +111,7 @@ export function StopPanel({ run, rolling, photoWait, onRoll, onBank, onLeave }: 
               style={{ "--tc": faceColor(f) } as React.CSSProperties}
               title={`${TIERS[FACES[f].tier].name} · ${FACES[f].name}: ${FACES[f].what}`}
             >
-              <Icon name={f} size={16} />
+              <Icon name={f} size={18} />
             </span>
           ),
         )}
@@ -127,7 +127,7 @@ export function StopPanel({ run, rolling, photoWait, onRoll, onBank, onLeave }: 
                 </div>
               ) : (
                 <div key={`f${i}`} className="face" style={{ transform: `${PLACE[i]} translateZ(44px)`, "--tc": faceColor(f) } as React.CSSProperties}>
-                  <Icon name={f} size={32} />
+                  <Icon name={f} size={36} />
                   {FACES[f].name}
                 </div>
               ),

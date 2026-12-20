@@ -108,7 +108,7 @@ export function Hangar({ progress: p, onChange, onStart, onExit, webgl }: Props)
     const u = UPGRADES[i]!;
     if (!canBuy(p, u.id)) return;
     onChange(buy(p, u.id));
-    sfx.refill();
+    sfx.upgrade();
     setHi(i);
     setFlash((n) => n + 1);
     setRover({ text: pick(SAY[u.id]), mood: "happy" });

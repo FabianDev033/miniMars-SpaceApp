@@ -178,6 +178,8 @@ export function GameScreen({ onExit, onHangar, webgl, trip, levels, progress: pr
     }
     if (prev.at === run.at) return;
     const kind = run.map.nodes[run.at]!.kind;
+    const spare = run.o2 - returnCost(run);
+    if (spare >= 0 && spare <= 1 && kind !== "refugio") window.setTimeout(() => sfx.lowO2(), 450);
     if (run.status === "stop") say(KINDS[kind as StopKind].arrive, kind === "niebla" || kind === "jefe" ? "worry" : "ok");
     else if (kind === "refugio" && run.status === "map") {
       sfx.refill();
@@ -205,7 +207,7 @@ export function GameScreen({ onExit, onHangar, webgl, trip, levels, progress: pr
     const die = root.current?.querySelector(".diebtn") ?? null;
     const boss = atBoss(run);
     if (shielded) {
-      sfx.bank();
+      sfx.shield();
       say(pick(SAY.shield), "happy");
       showToast("Escudo", "#9FCBC4", "shield");
     } else sfx.land(f.tier, face);
@@ -353,8 +355,14 @@ export function GameScreen({ onExit, onHangar, webgl, trip, levels, progress: pr
         albumFresh={profile.fresh.length > 0}
         sound={profile.sound}
         onToggleSound={toggleSound}
-        onAlbum={() => setSheet("album")}
-        onHelp={() => setSheet("help")}
+        onAlbum={() => {
+          sfx.tap();
+          setSheet("album");
+        }}
+        onHelp={() => {
+          sfx.tap();
+          setSheet("help");
+        }}
         onExit={onExit}
       />
 

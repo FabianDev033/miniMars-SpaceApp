@@ -168,7 +168,7 @@ export function TerrainOverlay({ view, run, camD, player, walking, progress, onM
                       </span>
                     ) : (
                       <span key={i} className={`chip ${isTuned(n.kind, i, run.levels) ? "tuned" : ""}`} style={{ "--tc": faceColor(f) } as React.CSSProperties}>
-                        <Icon name={f} size={13} />
+                        <Icon name={f} size={16} />
                       </span>
                     ),
                   )}
