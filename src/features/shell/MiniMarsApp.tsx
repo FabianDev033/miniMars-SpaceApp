@@ -3,7 +3,7 @@
 import { AnimatePresence, MotionConfig, motion, useReducedMotion } from "framer-motion";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Explorer } from "../explorer/Explorer";
+import { ExploreScreen } from "../explorer/ExploreScreen";
 import { GameRoot } from "../game/GameRoot";
 import { MarsFallback } from "../home/MarsFallback";
 import { CraterPanel } from "../home/overlay/CraterPanel";
@@ -129,7 +129,7 @@ export function MiniMarsApp() {
           <motion.div key={screen} className="absolute inset-0" {...motionProps}>
             {screen === "home" && <Hero onExplore={() => go("crater")} onPlay={() => go("launch")} />}
             {screen === "crater" && <CraterPanel onBack={back} onEnter={() => go("explorer")} />}
-            {screen === "explorer" && <Explorer onBack={back} onPlay={() => go("launch")} webgl={webgl === true} />}
+            {screen === "explorer" && <ExploreScreen onBack={back} onPlay={() => go("launch")} webgl={webgl === true} />}
             {screen === "launch" && <LaunchPanel onBack={back} onContinue={() => go("game")} />}
             {screen === "game" && <GameRoot onExit={() => go("home")} webgl={webgl === true} />}
           </motion.div>
