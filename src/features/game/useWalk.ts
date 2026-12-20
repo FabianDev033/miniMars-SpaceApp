@@ -3,7 +3,7 @@ import type { RunState } from "~/domain/game/engine";
 import { type WorldPoint, easeInOut, nodeWorld } from "./terrain/view";
 
 /** Lo que tarda la caminata de un lugar al siguiente. */
-export const WALK_MS = 1100;
+export const WALK_MS = 1500;
 
 type Walk = { from: WorldPoint; to: WorldPoint; t: number };
 
