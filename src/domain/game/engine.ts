@@ -1,19 +1,10 @@
-import { type EventDef, type Outcome, eventFor, isBadTier, lookup } from "./events";
 import { type GameMap, generateMap } from "./map";
-import { makeRng, rollDie } from "./rng";
-import { PITY_AFTER, RESERVE_MIN, RETURN_FACTOR, TANK_MIN, clampStreak } from "./rules";
+import { makeRng, randInt } from "./rng";
+import { type Face, FACES, KINDS, MEDALS, MISSION_BONUS, type PhotoRarity, REFUGE_REFILL, TANK } from "./rules";
 
-export type Roll = { dice: [number, number]; bonus: number; total: number };
+export type RunStatus = "map" | "stop" | "returned" | "rescued";
 
-export type Resolution = {
-  optionId: string;
-  roll: Roll | null;
-  outcome: Outcome;
-  /** La racha subió sola por mala suerte seguida. */
-  pity: boolean;
-};
-
-export type RunStatus = "exploring" | "event" | "returned" | "rescued";
+export type LastRoll = { index: number; face: Face };
 
 export type RunState = {
   seed: number;
@@ -21,26 +12,30 @@ export type RunState = {
   map: GameMap;
   at: string;
   path: string[];
-  /** Minutos de oxígeno que quedan. */
+  /** Burbujas de oxígeno que quedan. */
   o2: number;
-  /** Minutos caminados desde la base (la vuelta sale de acá). */
-  walked: number;
-  streak: number;
-  samples: number;
-  photos: string[];
-  objective: boolean;
-  badInARow: number;
+  /** Estrellas guardadas en la mochila (no se pierden salvo rescate). */
+  bag: number;
+  /** Estrellas en juego en la parada actual. */
+  pot: number;
+  /** Lo que se perdió con el último polvo (para mostrarlo tachado). */
+  lost: number;
+  /** Llegaste a la cresta grande. */
+  mission: boolean;
   status: RunStatus;
-  event: EventDef | null;
-  resolution: Resolution | null;
+  roll: LastRoll | null;
+  /** Caras ya vistas de cada dado tapado, por lugar. */
+  seen: Record<string, number[]>;
+  /** Fotos ganadas en esta salida, en orden. */
+  photos: string[];
 };
 
 export type RunConfig = {
-  /** Ids de fotos para premiar, por rareza. Se reparten sin repetir. */
-  photoPool?: { comun: string[]; rara: string[]; epica: string[] };
+  /** Ids de fotos por rareza. */
+  photoPool?: Partial<Record<PhotoRarity, string[]>>;
+  /** Fotos que ya están en el álbum: se prefieren las nuevas. */
+  owned?: string[];
 };
-
-const EMPTY_POOL = { comun: [], rara: [], epica: [] };
 
 export function startRun(seed: number): RunState {
   const rng = makeRng(seed);
@@ -51,121 +46,101 @@ export function startRun(seed: number): RunState {
     map,
     at: map.baseId,
     path: [map.baseId],
-    o2: TANK_MIN,
-    walked: 0,
-    streak: 0,
-    samples: 0,
+    o2: TANK,
+    bag: 0,
+    pot: 0,
+    lost: 0,
+    mission: false,
+    status: "map",
+    roll: null,
+    seen: {},
     photos: [],
-    objective: false,
-    badInARow: 0,
-    status: "exploring",
-    event: null,
-    resolution: null,
   };
 }
 
-/** Lo que cuesta volver a la base desde donde estás. */
-export function returnCost(state: RunState) {
-  return Math.round(state.walked * RETURN_FACTOR);
+/** Pasos dados desde la base. Volver cuesta una burbuja por cada uno. */
+export const returnCost = (s: RunState) => s.path.length - 1;
+
+export function choices(s: RunState) {
+  if (s.status !== "map") return [];
+  return s.map.nodes[s.at]!.next.map((id) => s.map.nodes[id]!);
 }
 
-/** Lugares a los que podés ir ahora. */
-export function choices(state: RunState) {
-  if (state.status !== "exploring") return [];
-  return state.map.nodes[state.at]!.next.map((id) => state.map.nodes[id]!);
-}
+export const canRoll = (s: RunState) => s.status === "stop" && s.roll?.face !== "boom";
+export const canBank = (s: RunState) => s.status === "stop" && s.roll !== null && s.roll.face !== "boom";
 
-export function moveTo(state: RunState, nodeId: string): RunState {
-  const node = state.map.nodes[nodeId];
-  if (state.status !== "exploring" || !node || !state.map.nodes[state.at]!.next.includes(nodeId)) return state;
-
-  const rng = makeRng(state.rng);
-  const next: RunState = {
-    ...state,
-    at: nodeId,
-    path: [...state.path, nodeId],
-    o2: state.o2 - node.walk,
-    walked: state.walked + node.walk,
-    resolution: null,
-  };
+export function moveTo(s: RunState, id: string): RunState {
+  const node = s.map.nodes[id];
+  if (s.status !== "map" || !node || !s.map.nodes[s.at]!.next.includes(id)) return s;
+  const next: RunState = { ...s, at: id, path: [...s.path, id], o2: s.o2 - 1, pot: 0, lost: 0, roll: null };
   if (next.o2 <= 0) return rescue(next);
-
-  const event = eventFor(node.kind, rng);
-  return { ...next, rng: rng.state(), event, status: event ? "event" : "exploring" };
+  if (node.kind === "refugio") return { ...next, o2: Math.min(TANK, next.o2 + REFUGE_REFILL) };
+  return { ...next, status: "stop", mission: s.mission || node.kind === "objetivo" };
 }
 
-export function resolve(state: RunState, optionId: string, config: RunConfig = {}): RunState {
-  const option = state.event?.options.find((o) => o.id === optionId);
-  if (state.status !== "event" || !option || state.resolution) return state;
-
-  const rng = makeRng(state.rng);
-  let roll: Roll | null = null;
-  let outcome: Outcome;
-
-  if (option.roll) {
-    const dice: [number, number] = [rollDie(rng), rollDie(rng)];
-    const bonus = (option.roll.bonus ?? 0) + state.streak;
-    const total = dice[0] + dice[1] + bonus;
-    roll = { dice, bonus, total };
-    outcome = lookup(option.roll.table, total);
-  } else {
-    outcome = option.outcome!;
-  }
-
-  const e = outcome.effect;
-  const bad = isBadTier(outcome.tier) && Boolean(option.roll);
-  const badInARow = bad ? state.badInARow + 1 : 0;
-  const pity = badInARow >= PITY_AFTER;
-
-  const pool = config.photoPool ?? EMPTY_POOL;
-  const photos = e.photo ? awardPhoto(state.photos, pool[e.photo]) : state.photos;
-
-  const next: RunState = {
-    ...state,
+export function roll(s: RunState, config: RunConfig = {}): RunState {
+  const die = s.map.nodes[s.at]?.die;
+  if (!canRoll(s) || !die) return s;
+  const rng = makeRng(s.rng);
+  const index = randInt(rng, 0, 5);
+  const face = die[index]!;
+  const seenHere = s.seen[s.at] ?? [];
+  let next: RunState = {
+    ...s,
     rng: rng.state(),
-    o2: Math.min(TANK_MIN, state.o2 - option.cost + (e.o2 ?? 0)),
-    walked: Math.max(0, state.walked - (e.shortcut ?? 0)),
-    samples: state.samples + (e.samples ?? 0),
-    streak: clampStreak(state.streak + (e.streak ?? 0) + (pity ? 1 : 0)),
-    badInARow: pity ? 0 : badInARow,
-    objective: state.objective || Boolean(e.objective),
-    photos,
-    resolution: { optionId, roll, outcome, pity },
+    roll: { index, face },
+    seen: seenHere.includes(index) ? s.seen : { ...s.seen, [s.at]: [...seenHere, index] },
+    lost: 0,
   };
+  if (face === "boom") next = { ...next, lost: s.pot, pot: 0 };
+  else if (face === "oops") next = { ...next, o2: s.o2 - 1 };
+  else if (face === "x2") next = { ...next, pot: Math.max(1, s.pot * 2) };
+  else next = { ...next, pot: s.pot + FACES[face].stars };
+
+  if (face === "photo") {
+    const rarity = KINDS[s.map.nodes[s.at]!.kind as keyof typeof KINDS].photo ?? "comun";
+    const photo = pickPhoto(rarity, next.photos, config, rng.next());
+    if (photo) next = { ...next, photos: [...next.photos, photo], rng: rng.state() };
+  }
   return next.o2 <= 0 ? rescue(next) : next;
 }
 
-/** Cerrar el resultado del evento y volver al mapa. */
-export function acknowledge(state: RunState): RunState {
-  if (state.status !== "event" || !state.resolution) return state;
-  return { ...state, status: "exploring", event: null, resolution: null };
+/** Guardar lo de la parada en la mochila y volver a elegir camino. */
+export function bank(s: RunState): RunState {
+  if (!canBank(s)) return s;
+  return { ...s, bag: s.bag + s.pot, pot: 0, status: "map", roll: null };
 }
 
-export function returnToBase(state: RunState): RunState {
-  if (state.status !== "exploring") return state;
-  const o2 = state.o2 - returnCost(state);
-  if (o2 <= 0) return rescue({ ...state, o2: 0 });
-  return { ...state, o2, walked: 0, status: "returned", path: [...state.path, state.map.baseId] };
+/** Seguir después de un polvo (lo de la parada ya se perdió). */
+export function leaveStop(s: RunState): RunState {
+  if (s.status !== "stop" || s.roll?.face !== "boom") return s;
+  return { ...s, status: "map", roll: null };
 }
 
-function rescue(state: RunState): RunState {
-  return { ...state, o2: 0, samples: 0, photos: [], status: "rescued", event: null };
+export function returnToBase(s: RunState): RunState {
+  if (s.status !== "map" || s.at === s.map.baseId) return s;
+  const cost = returnCost(s);
+  if (s.o2 < cost) return rescue(s);
+  return { ...s, o2: s.o2 - cost, status: "returned", path: [...s.path, s.map.baseId] };
 }
 
-function awardPhoto(have: string[], pool: string[]) {
-  const fresh = pool.find((id) => !have.includes(id));
-  return fresh ? [...have, fresh] : have;
+/** Sin aire: te rescatan. Se pierden las estrellas, las fotos te las quedás. */
+function rescue(s: RunState): RunState {
+  return { ...s, o2: 0, bag: 0, pot: 0, status: "rescued" };
 }
 
-export type RunSummary = {
-  kind: "cumplida" | "volviste" | "justo" | "rescatado";
-  o2: number;
-  reserveOk: boolean;
-};
+function pickPhoto(rarity: PhotoRarity, have: string[], config: RunConfig, r: number) {
+  const pool = rarity === "legendaria" ? [...(config.photoPool?.legendaria ?? []), ...(config.photoPool?.epica ?? [])] : (config.photoPool?.[rarity] ?? []);
+  const owned = new Set([...(config.owned ?? []), ...have]);
+  const fresh = pool.filter((id) => !owned.has(id));
+  const from = fresh.length ? fresh : pool;
+  return from[Math.floor(r * from.length)];
+}
 
-export function summarize(state: RunState): RunSummary {
-  if (state.status === "rescued") return { kind: "rescatado", o2: 0, reserveOk: false };
-  const reserveOk = state.o2 >= RESERVE_MIN;
-  if (state.objective && reserveOk) return { kind: "cumplida", o2: state.o2, reserveOk };
-  return { kind: reserveOk ? "volviste" : "justo", o2: state.o2, reserveOk };
+export type RunSummary = { kind: "mision" | "volviste" | "rescatado"; stars: number; medals: number };
+
+export function summarize(s: RunState): RunSummary {
+  if (s.status === "rescued") return { kind: "rescatado", stars: 0, medals: 0 };
+  const stars = s.bag + (s.mission ? MISSION_BONUS : 0);
+  return { kind: s.mission ? "mision" : "volviste", stars, medals: MEDALS.filter((m) => stars >= m).length };
 }

@@ -1,7 +1,7 @@
-import { type RunState, choices } from "~/domain/game/engine";
+import { type RunState, choices, returnCost } from "~/domain/game/engine";
 import type { MapNode } from "~/domain/game/map";
-import { RESERVE_MIN, RETURN_FACTOR } from "~/domain/game/rules";
-import { KIND_HINT, KIND_LABEL, KindIcon } from "../nodeStyle";
+import { KINDS, type StopKind, faceColor } from "~/domain/game/rules";
+import { Icon } from "../icons";
 import { type View, type WorldPoint, beaconScale, nodeWorld, pathD, project } from "./view";
 
 type Props = {
@@ -13,6 +13,8 @@ type Props = {
   /** Avance de la caminata (0 a 1), para dibujar el camino que se va pisando. */
   progress: number;
   onMove: (id: string) => void;
+  /** Baliza que se está mirando (para marcar la burbuja que gastaría). */
+  onPreview: (id: string | null) => void;
 };
 
 type Tone = { line: string; ground: string; glow: string; opacity: number };
@@ -28,7 +30,7 @@ const TONE = {
 const SHARP = { x: 20, d: 44, top: 4.5 };
 
 /** Lo que se dibuja encima del suelo: caminos, balizas, el jugador y los botones para moverse. */
-export function TerrainOverlay({ view, run, camD, player, walking, progress, onMove }: Props) {
+export function TerrainOverlay({ view, run, camD, player, walking, progress, onMove, onPreview }: Props) {
   const { map } = run;
   const nodes = Object.values(map.nodes);
   const open = new Set(walking ? [] : choices(run).map((n) => n.id));
@@ -51,7 +53,7 @@ export function TerrainOverlay({ view, run, camD, player, walking, progress, onM
     }
   }
 
-  const backNow = run.walked;
+  const steps = returnCost(run);
   const beacons = nodes
     .filter((n) => walking || n.id !== run.at)
     .map((n) => ({ n, p: project(view, nodeWorld(n), camD) }))
@@ -95,7 +97,7 @@ export function TerrainOverlay({ view, run, camD, player, walking, progress, onM
                 className="absolute -left-[18px] -top-[100px] flex h-9 w-9 items-center justify-center rounded-full border-[1.5px] bg-[#0B0E17]"
                 style={{ borderColor: t.line, color: t.line, boxShadow: `0 0 18px ${t.glow}` }}
               >
-                <KindIcon kind={n.kind} size={18} />
+                <Icon name={n.kind} size={18} />
               </div>
             </div>
           </div>
@@ -118,23 +120,53 @@ export function TerrainOverlay({ view, run, camD, player, walking, progress, onM
         .filter(({ n }) => open.has(n.id))
         .map(({ n, p }) => {
           const s = beaconScale(p.depth);
-          const after = run.o2 - n.walk - Math.round((backNow + n.walk) * RETURN_FACTOR);
+          const kind = KINDS[n.kind as StopKind];
+          const after = run.o2 - 1 - (steps + 1);
+          const seen = run.seen[n.id] ?? [];
           return (
             <button
               key={n.id}
               type="button"
-              onClick={() => onMove(n.id)}
-              aria-label={`${KIND_LABEL[n.kind]}, ${n.walk} minutos. Si volvés desde ahí llegás con ${Math.max(0, after)}.`}
-              className="pointer-events-auto absolute flex min-h-11 -translate-x-1/2 -translate-y-full flex-col gap-0.5 whitespace-nowrap rounded-md border border-lilac bg-[#171629]/90 px-3.5 py-2 text-left transition-colors hover:bg-[#1F1D36] focus-visible:outline focus-visible:outline-2 focus-visible:outline-ink"
+              onClick={() => {
+                onPreview(null);
+                onMove(n.id);
+              }}
+              onPointerEnter={() => onPreview(n.id)}
+              onPointerLeave={() => onPreview(null)}
+              onFocus={() => onPreview(n.id)}
+              onBlur={() => onPreview(null)}
+              aria-label={`${kind.name}. Cuesta 1 burbuja. ${kind.sub}${after < 0 ? " Desde ahí no te alcanza para volver." : ""}`}
+              className={`go ${n.kind === "objetivo" ? "goal" : kind.hidden ? "fog" : ""}`}
               style={{ left: p.x, top: p.y - 104 * s - 10 }}
             >
-              <span className="font-mono text-[11px] uppercase tracking-[0.12em] text-[#D6D2F0]">
-                {KIND_LABEL[n.kind]} · {n.walk} min
-              </span>
-              <span className="text-xs text-soft">{KIND_HINT[n.kind]}</span>
-              <span className={`text-xs ${after < RESERVE_MIN ? "text-[#E3A9B6]" : "text-[#9FCBC4]"}`}>
-                Si volvés desde ahí: llegás con {Math.max(0, after)}
-              </span>
+              <b className="flex items-center gap-2 font-display text-sm font-semibold">
+                <span className={n.kind === "objetivo" ? "text-[#E3C99C]" : "text-[#C4BFE6]"}>
+                  <Icon name={n.kind} size={16} />
+                </span>
+                {kind.name}
+                <span className="ml-auto flex items-center gap-1 font-sans text-xs font-medium text-[#9FCBC4]">
+                  1 <Icon name="bubble" size={14} />
+                </span>
+              </b>
+              {n.die ? (
+                <span className="flex gap-1">
+                  {n.die.map((f, i) =>
+                    kind.hidden && !seen.includes(i) ? (
+                      <span key={i} className="chip q" style={{ "--tc": "#A59ED0" } as React.CSSProperties}>
+                        <Icon name="mystery" size={14} />
+                      </span>
+                    ) : (
+                      <span key={i} className="chip" style={{ "--tc": faceColor(f) } as React.CSSProperties}>
+                        <Icon name={f} size={14} />
+                      </span>
+                    ),
+                  )}
+                </span>
+              ) : (
+                <span className="text-xs text-soft">{kind.sub}</span>
+              )}
+              {after < 0 && <span className="text-xs text-[#E3A9B6]">Desde ahí no te alcanza para volver</span>}
+              {after === 0 && <span className="text-xs text-[#E3A9B6]">Llegás justo para volver</span>}
             </button>
           );
         })}

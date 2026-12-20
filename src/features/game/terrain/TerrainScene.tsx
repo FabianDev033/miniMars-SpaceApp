@@ -9,9 +9,9 @@ import type { View } from "./view";
 
 export type FogPatch = { x: number; d: number };
 
-type Props = { view: View; camD: number; fog: FogPatch[] };
+type Props = { view: View; camD: number; fog: FogPatch[]; /** Animar nubes y polvo (apagado con movimiento reducido). */ animate: boolean };
 
-function Ground({ view, camD, fog }: Props) {
+function Ground({ view, camD, fog, animate }: Props) {
   const invalidate = useThree((s) => s.invalidate);
   const uniforms = useMemo(
     () => ({
@@ -20,6 +20,7 @@ function Ground({ view, camD, fog }: Props) {
       uCam: { value: new THREE.Vector3() },
       uCamD: { value: 0 },
       uDither: { value: RETRO_DITHER },
+      uTime: { value: 0 },
       uFog: { value: Array.from({ length: MAX_FOG }, () => new THREE.Vector4()) },
     }),
     [],
@@ -37,9 +38,10 @@ function Ground({ view, camD, fog }: Props) {
     invalidate();
   }, [view, camD, fog, uniforms, invalidate]);
 
-  useFrame(({ gl }) => {
+  useFrame(({ gl, clock }) => {
     gl.getDrawingBufferSize(buf);
     uniforms.uRes.value.copy(buf);
+    if (animate) uniforms.uTime.value = clock.elapsedTime;
   });
 
   return (
@@ -50,13 +52,13 @@ function Ground({ view, camD, fog }: Props) {
   );
 }
 
-/** El suelo de Marte en 3D, a baja resolución (mismo retro que el home). Solo redibuja cuando algo cambia. */
+/** El suelo de Marte en 3D, a baja resolución (mismo retro que el home). Con movimiento reducido solo redibuja cuando algo cambia. */
 export default function TerrainScene(props: Props) {
   return (
     <Canvas
       className="!absolute inset-0"
       style={{ imageRendering: "pixelated" }}
-      frameloop="demand"
+      frameloop={props.animate ? "always" : "demand"}
       dpr={1 / RETRO_PIXEL}
       flat
       gl={{ antialias: false }}

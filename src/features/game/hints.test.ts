@@ -1,23 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { moveTo, startRun } from "~/domain/game/engine";
-import { roverHint } from "./hints";
+import { choices, moveTo, startRun } from "~/domain/game/engine";
+import { mapHint } from "./hints";
 
-describe("roverHint", () => {
+describe("mapHint", () => {
   it("en la base explica cómo moverse", () => {
-    expect(roverHint(startRun(7))).toMatch(/Elegí a dónde ir/);
+    expect(mapHint(startRun(7), "start").text).toMatch(/Tocá una baliza/);
   });
 
-  it("avisa cuando la vuelta deja poco margen", () => {
+  it("avisa cuando la vuelta queda justa", () => {
     const run = startRun(7);
-    const first = run.map.nodes[run.at]!.next[0]!;
-    const moved = { ...moveTo(run, first), status: "exploring" as const, event: null, o2: 120 };
-    expect(roverHint(moved)).toMatch(/reserva/);
+    const moved = { ...moveTo(run, choices(run)[0]!.id), status: "map" as const, o2: 2 };
+    expect(mapHint(moved, "bank")).toMatchObject({ mood: "worry", text: expect.stringMatching(/justo/) });
   });
 
-  it("en un lugar tranquilo dice con cuánto volvés", () => {
+  it("si no alcanza el aire ofrece el rescate", () => {
     const run = startRun(7);
-    const first = run.map.nodes[run.at]!.next[0]!;
-    const moved = { ...moveTo(run, first), status: "exploring" as const, event: null };
-    expect(roverHint(moved)).toMatch(/volver ahora con \d+ min/);
+    const moved = { ...moveTo(run, choices(run)[0]!.id), status: "map" as const, o2: 0 };
+    expect(mapHint(moved, "bank").text).toMatch(/rescate/);
   });
 });

@@ -1,13 +1,13 @@
 "use client";
 
 import { useCallback, useReducer } from "react";
-import { type RunState, acknowledge, moveTo, resolve, returnToBase, startRun } from "~/domain/game/engine";
-import { PHOTO_POOL } from "~/data/photos";
+import { type RunConfig, type RunState, bank, leaveStop, moveTo, returnToBase, roll, startRun } from "~/domain/game/engine";
 
 type Action =
   | { type: "move"; nodeId: string }
-  | { type: "resolve"; optionId: string }
-  | { type: "ack" }
+  | { type: "roll"; config: RunConfig }
+  | { type: "bank" }
+  | { type: "leave" }
   | { type: "return" }
   | { type: "restart"; seed: number };
 
@@ -15,10 +15,12 @@ function reducer(state: RunState, action: Action): RunState {
   switch (action.type) {
     case "move":
       return moveTo(state, action.nodeId);
-    case "resolve":
-      return resolve(state, action.optionId, { photoPool: PHOTO_POOL });
-    case "ack":
-      return acknowledge(state);
+    case "roll":
+      return roll(state, action.config);
+    case "bank":
+      return bank(state);
+    case "leave":
+      return leaveStop(state);
     case "return":
       return returnToBase(state);
     case "restart":
@@ -34,8 +36,9 @@ export function useRun() {
   return {
     run,
     move: useCallback((nodeId: string) => dispatch({ type: "move", nodeId }), []),
-    choose: useCallback((optionId: string) => dispatch({ type: "resolve", optionId }), []),
-    ack: useCallback(() => dispatch({ type: "ack" }), []),
+    roll: useCallback((config: RunConfig) => dispatch({ type: "roll", config }), []),
+    bank: useCallback(() => dispatch({ type: "bank" }), []),
+    leave: useCallback(() => dispatch({ type: "leave" }), []),
     goBack: useCallback(() => dispatch({ type: "return" }), []),
     restart: useCallback(() => dispatch({ type: "restart", seed: newSeed() }), []),
   };

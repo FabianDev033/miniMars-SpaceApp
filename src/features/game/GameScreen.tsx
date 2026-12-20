@@ -1,67 +1,78 @@
 "use client";
 
-import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import { useReducedMotion } from "framer-motion";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { EventOption } from "~/domain/game/events";
-import { DiceTray, type TrayState } from "./Dice";
-import { EventPanel, TIER_STYLE } from "./EventPanel";
+import { type RunConfig, bank as bankRun, canRoll, leaveStop, returnCost, roll as rollRun } from "~/domain/game/engine";
+import { FACES, KINDS, REFUGE_REFILL, type StopKind, faceColor } from "~/domain/game/rules";
+import { PHOTO_POOL } from "~/data/photos";
+import { Dust, type ToastMsg, Toast, burst } from "./Fx";
 import { GameHud } from "./GameHud";
-import { roverHint } from "./hints";
-import { RoverBubble, TUTORIAL } from "./RoverBubble";
-import { RunResult } from "./RunResult";
+import { FACE_MOOD, type Mood, SAY, mapHint, pick } from "./hints";
+import { Icon } from "./icons";
+import { RoverBubble } from "./RoverBubble";
+import { AlbumSheet, HelpSheet, PhotoCard, RunResult } from "./Sheets";
+import { type Rolling, StopPanel } from "./StopPanel";
+import { sfx } from "./sfx";
 import { TerrainOverlay } from "./terrain/TerrainOverlay";
 import { MAX_FOG } from "./terrain/terrainShader";
 import { cameraFor, makeView, nodeWorld } from "./terrain/view";
+import { useProfile } from "./useProfile";
 import { useRun } from "./useRun";
 import { useWalk } from "./useWalk";
+import "./game.css";
 
 const TerrainScene = dynamic(() => import("./terrain/TerrainScene"), { ssr: false });
 
-const TUTORIAL_KEY = "minimars.tutorial.v1";
-const ROLL_MS = 900;
+const ROLL_MS = 1000;
+const TENSE_MS = 2400;
 
 type Props = { onExit: () => void; webgl: boolean };
 
-/** Una salida vista desde el casco: el terreno en 3D, balizas encima y el HUD del visor. */
+/** Una salida vista desde el casco: caminás entre balizas, tirás el dado y decidís si arriesgar o guardar. */
 export function GameScreen({ onExit, webgl }: Props) {
-  const { run, move, choose, ack, goBack, restart } = useRun();
+  const { run, move, roll, bank, leave, goBack, restart } = useRun();
+  const { profile, ready, update } = useProfile();
   const reduceMotion = useReducedMotion() ?? false;
   const root = useRef<HTMLDivElement>(null);
+  const world = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 1440, h: 900 });
-  const [pending, setPending] = useState<EventOption | null>(null);
-  const [rolling, setRolling] = useState(false);
-  const [tutorial, setTutorial] = useState<number | null>(null);
+  const [rolling, setRolling] = useState<Rolling | null>(null);
+  const [photo, setPhoto] = useState<{ id: string; isNew: boolean } | null>(null);
+  const [sheet, setSheet] = useState<"help" | "album" | null>(null);
+  const [rover, setRover] = useState<{ text: string; mood: Mood }>(() => ({ text: SAY.start[0]!, mood: "ok" }));
+  const [toast, setToast] = useState<ToastMsg | null>(null);
+  const [preview, setPreview] = useState<string | null>(null);
+  const [endRecord, setEndRecord] = useState(0);
   const timer = useRef(0);
+
+  const say = (text: string, mood: Mood = "ok") => setRover({ text, mood });
+  const showToast = (text: string, color: string, icon?: ToastMsg["icon"]) => setToast({ id: Date.now() + Math.random(), text, color, icon });
+  const flash = (cls: "shake") => {
+    const el = root.current;
+    if (!el || reduceMotion) return;
+    el.classList.remove(cls);
+    void el.offsetWidth;
+    el.classList.add(cls);
+  };
 
   useLayoutEffect(() => {
     const el = root.current;
     if (!el) return;
-    const update = () => setSize({ w: el.clientWidth, h: el.clientHeight });
-    update();
-    const ro = new ResizeObserver(update);
+    const fit = () => setSize({ w: el.clientWidth, h: el.clientHeight });
+    fit();
+    const ro = new ResizeObserver(fit);
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
 
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+
   useEffect(() => {
-    try {
-      if (!window.localStorage.getItem(TUTORIAL_KEY)) setTutorial(0);
-    } catch {
-      setTutorial(0);
-    }
-    return () => window.clearTimeout(timer.current);
-  }, []);
+    if (ready && !profile.seenHelp) setSheet("help");
+  }, [ready, profile.seenHelp]);
 
-  const endTutorial = useCallback(() => {
-    setTutorial(null);
-    try {
-      window.localStorage.setItem(TUTORIAL_KEY, "1");
-    } catch {
-      /* sin almacenamiento: se vuelve a mostrar la próxima vez */
-    }
-  }, []);
-
+  const config = useMemo<RunConfig>(() => ({ photoPool: PHOTO_POOL, owned: profile.album }), [profile.album]);
   const view = useMemo(() => makeView(size.w, size.h), [size]);
   const { player, walking, progress } = useWalk(run, reduceMotion);
   const camD = cameraFor(player.d);
@@ -74,90 +85,220 @@ export function GameScreen({ onExit, webgl }: Props) {
     [run.map, run.path],
   );
 
-  const onChoose = (o: EventOption) => {
-    if (o.roll) setPending(o);
-    else choose(o.id);
-  };
-  const onRoll = () => {
-    if (!pending || rolling) return;
-    setRolling(true);
+  /* Balanceo del casco: respira quieto y se mece al caminar. */
+  const walkState = useRef({ walking: false, progress: 1 });
+  walkState.current = { walking, progress };
+  const walkingRef = useRef(false);
+  walkingRef.current = walking;
+  useEffect(() => {
+    const el = world.current;
+    if (!el || reduceMotion) {
+      if (el) el.style.transform = "";
+      return;
+    }
+    let raf = 0;
+    const tick = (now: number) => {
+      const t = now / 1000;
+      const { walking: w, progress: p } = walkState.current;
+      const bob = w ? Math.sin(p * Math.PI * 4) ** 2 * Math.sin(p * Math.PI) : 0;
+      const y = Math.sin(t * 0.7) * 2 + bob * 7;
+      const x = Math.sin(t * 0.37) * 3 + (w ? Math.sin(p * Math.PI * 4) * 3 : 0);
+      el.style.transform = `translate(${x.toFixed(2)}px, ${y.toFixed(2)}px) scale(1.02)`;
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [reduceMotion]);
+
+  /* Pasos mientras se camina. */
+  const step = walking ? Math.floor(progress * 4) : -1;
+  useEffect(() => {
+    if (step >= 0 && step < 4) sfx.step();
+  }, [step]);
+
+  /* Al llegar a una baliza: el rover la presenta o recargás en el refugio. */
+  const arrived = useRef({ seed: run.seed, at: run.at });
+  useEffect(() => {
+    if (walking) return;
+    const prev = arrived.current;
+    arrived.current = { seed: run.seed, at: run.at };
+    if (prev.seed !== run.seed) {
+      setRover(mapHint(run, "start"));
+      return;
+    }
+    if (prev.at === run.at) return;
+    const kind = run.map.nodes[run.at]!.kind;
+    if (run.status === "stop") say(KINDS[kind as StopKind].arrive, kind === "niebla" ? "worry" : "ok");
+    else if (kind === "refugio" && run.status === "map") {
+      sfx.refill();
+      showToast(`+${REFUGE_REFILL}`, "#9FCBC4", "bubble");
+      setRover(mapHint(run, "refill"));
+    }
+  }, [walking, run]);
+
+  /* Cuando cae el dado: sonido, color, estrellitas, comentario y foto. */
+  const lastRoll = useRef(run.roll);
+  const photosSeen = useRef(run.photos.length);
+  useEffect(() => {
+    if (run.roll === lastRoll.current) return;
+    lastRoll.current = run.roll;
+    if (run.photos.length < photosSeen.current) photosSeen.current = 0;
+    if (!run.roll) return;
+    const { face } = run.roll;
+    const f = FACES[face];
+    const color = faceColor(face);
+    sfx.land(f.tier, face);
+    say(pick(SAY[face]), FACE_MOOD[face]);
+    const die = root.current?.querySelector(".diebtn") ?? null;
+    if (face === "boom") {
+      flash("shake");
+      showToast("¡Polvo!", color, "boom");
+    } else if (face === "oops") showToast("−1", color, "bubble");
+    else if (face === "x2") {
+      showToast("×2", color, "star");
+      burst(die, color, 24);
+    } else {
+      showToast(`+${f.stars}`, color, "star");
+      burst(die, color, (f.stars + (face === "photo" ? 4 : 0)) * 3);
+    }
+    if (run.photos.length > photosSeen.current) {
+      const id = run.photos[run.photos.length - 1]!;
+      photosSeen.current = run.photos.length;
+      const isNew = !profile.album.includes(id);
+      if (isNew) update((p) => ({ ...p, album: [...p.album, id] }));
+      window.setTimeout(() => {
+        sfx.flip();
+        setPhoto({ id, isNew });
+      }, reduceMotion ? 0 : 550);
+    }
+  }, [run.roll]);
+
+  const over = (run.status === "returned" || run.status === "rescued") && !walking && !rolling;
+  const ended = useRef<number | null>(null);
+  useEffect(() => {
+    if (!over || ended.current === run.seed) return;
+    ended.current = run.seed;
+    const stars = run.status === "rescued" ? 0 : run.bag + (run.mission ? 3 : 0);
+    setEndRecord(Math.max(profile.record, stars));
+    if (stars > profile.record) update((p) => ({ ...p, record: stars }));
+    sfx.end(run.status !== "rescued");
+    setRover(run.status === "rescued" ? { text: "Perdón por el remolque. La próxima guardamos antes.", mood: "worry" } : { text: "Linda salida. ¿Otra?", mood: "happy" });
+  }, [over, run, profile.record, update]);
+
+  const onRoll = useCallback(() => {
+    if (!canRoll(run) || rolling || photo) return;
+    const next = rollRun(run, config);
+    if (!next.roll) return;
+    const tense = Boolean(KINDS[run.map.nodes[run.at]!.kind as StopKind].hidden);
+    setRolling({ index: next.roll.index, face: next.roll.face, tense });
+    if (tense) {
+      sfx.heart();
+      root.current?.classList.add("tense");
+      say(pick(SAY.fogroll), "worry");
+    } else {
+      sfx.roll();
+      if (run.roll) say(pick(SAY.reroll), "worry");
+    }
     timer.current = window.setTimeout(
       () => {
-        setRolling(false);
-        choose(pending.id);
+        root.current?.classList.remove("tense");
+        setRolling(null);
+        roll(config);
       },
-      reduceMotion ? 0 : ROLL_MS,
+      reduceMotion ? 0 : tense ? TENSE_MS : ROLL_MS,
     );
+  }, [run, rolling, photo, config, roll, reduceMotion]);
+
+  const onBank = () => {
+    if (run.pot) {
+      sfx.bank();
+      showToast("a la mochila", "#E3C99C", "star");
+    }
+    setRover(mapHint(bankRun(run), "bank"));
+    bank();
   };
-  const onAck = () => {
-    setPending(null);
-    ack();
+  const onLeave = () => {
+    setRover(mapHint(leaveStop(run), "boom"));
+    leave();
+  };
+  const onMove = (id: string) => {
+    sfx.move();
+    move(id);
   };
   const onRestart = () => {
-    setPending(null);
+    setPhoto(null);
     restart();
   };
+  const toggleSound = () => {
+    const on = !profile.sound;
+    update((p) => ({ ...p, sound: on }));
+    if (on) window.setTimeout(() => sfx.on(), 0);
+  };
 
-  const over = (run.status === "returned" || run.status === "rescued") && !walking;
-  const showEvent = run.status === "event" && !walking;
-  const res = run.resolution;
-  let tray: TrayState | null = null;
-  if (showEvent && pending?.roll) {
-    const bonus = (pending.roll.bonus ?? 0) + run.streak;
-    if (res?.roll) tray = { kind: "done", dice: res.roll.dice, bonus: res.roll.bonus, total: res.roll.total, color: TIER_STYLE[res.outcome.tier].color };
-    else tray = rolling ? { kind: "rolling", bonus } : { kind: "ready", good: pending.roll.good, bonus };
-  }
-  const exploring = run.status === "exploring" && !walking;
+  const showStop = run.status === "stop" && !walking;
+  const canReturn = run.status === "map" && !walking && run.at !== run.map.baseId;
+  const steps = returnCost(run);
 
   return (
-    <div ref={root} className="absolute inset-0 overflow-hidden bg-void">
+    <div ref={root} className="mg absolute inset-0 overflow-hidden bg-void">
       <div aria-hidden className="absolute inset-0" style={{ background: "linear-gradient(#0B0C16 0%, #0B0C16 16%, #3A1F1E 28%, #2A1715 28.2%, #140D12 100%)" }} />
-      {webgl && <TerrainScene view={view} camD={camD} fog={fog} />}
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-0 mix-blend-multiply"
-        style={{ background: "repeating-linear-gradient(to bottom, rgba(11,12,22,0) 0px, rgba(11,12,22,0) 2px, rgba(11,12,22,0.16) 3px)" }}
-      />
-
-      <TerrainOverlay view={view} run={run} camD={camD} player={player} walking={walking} progress={progress} onMove={move} />
-
-      <div aria-hidden className="pointer-events-none absolute inset-0" style={{ background: "radial-gradient(ellipse 75% 70% at 45% 50%, rgba(6,7,13,0) 60%, rgba(6,7,13,.7) 100%)" }} />
+      <div ref={world} className="world">
+        {webgl && <TerrainScene view={view} camD={camD} fog={fog} animate={!reduceMotion} />}
+        <Dust walking={walkingRef} paused={reduceMotion} />
+        <div
+          aria-hidden
+          className="pointer-events-none mix-blend-multiply"
+          style={{ background: "repeating-linear-gradient(to bottom, rgba(11,12,22,0) 0px, rgba(11,12,22,0) 2px, rgba(11,12,22,0.16) 3px)" }}
+        />
+        <TerrainOverlay view={view} run={run} camD={camD} player={player} walking={walking} progress={progress} onMove={onMove} onPreview={setPreview} />
+      </div>
+      <div aria-hidden className="vig pointer-events-none absolute inset-0" style={{ background: "radial-gradient(ellipse 75% 70% at 45% 50%, rgba(6,7,13,0) 60%, rgba(6,7,13,.7) 100%)" }} />
 
       <GameHud
         run={run}
-        canReturn={exploring && run.at !== run.map.baseId}
-        onReturn={goBack}
+        previewing={preview !== null && run.status === "map"}
+        albumCount={profile.album.length}
+        sound={profile.sound}
+        onToggleSound={toggleSound}
+        onAlbum={() => setSheet("album")}
+        onHelp={() => setSheet("help")}
         onExit={onExit}
-        onHelp={() => exploring && setTutorial(0)}
       />
 
-      {showEvent && <EventPanel run={run} pending={pending} onChoose={onChoose} onAck={onAck} />}
+      {showStop && <StopPanel run={run} rolling={rolling} photoWait={photo !== null} onRoll={onRoll} onBank={onBank} onLeave={onLeave} />}
 
-      <AnimatePresence>
-        {tray && (
-          <motion.div
-            key="tray"
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0 }}
-            className="absolute bottom-10 -translate-x-1/2"
-            style={{ left: Math.min(Math.max(view.cx, 240), size.w - 240) }}
+      <Toast msg={toast} />
+
+      <RoverBubble text={rover.text} mood={rover.mood}>
+        {canReturn && (
+          <button
+            type="button"
+            onClick={goBack}
+            autoFocus={run.at === run.map.goalId}
+            className={`pointer-events-auto mt-2.5 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border font-semibold ${run.o2 >= steps ? "border-[#9FCBC4] bg-[#12292A] text-[#DDF0EC] hover:bg-[#173335]" : "border-lilac bg-[#171629] hover:bg-[#1F1D36]"}`}
           >
-            <DiceTray state={tray} onRoll={onRoll} />
-          </motion.div>
+            {run.o2 >= steps ? (
+              <>
+                Volver a la base · {steps} <Icon name="bubble" size={16} />
+              </>
+            ) : (
+              "Pedir rescate"
+            )}
+          </button>
         )}
-      </AnimatePresence>
+      </RoverBubble>
 
-      {exploring && (
-        <RoverBubble
-          step={tutorial}
-          hint={roverHint(run)}
-          onNext={() => (tutorial !== null && tutorial < TUTORIAL.length - 1 ? setTutorial(tutorial + 1) : endTutorial())}
-          onSkip={endTutorial}
+      {photo && <PhotoCard id={photo.id} isNew={photo.isNew} onClose={() => setPhoto(null)} />}
+      {over && !photo && <RunResult key={run.seed} run={run} record={endRecord} onAgain={onRestart} onExit={onExit} />}
+      {sheet === "help" && (
+        <HelpSheet
+          onClose={() => {
+            setSheet(null);
+            if (!profile.seenHelp) update((p) => ({ ...p, seenHelp: true }));
+          }}
         />
       )}
-
-      <AnimatePresence>{over && <RunResult key={run.seed} run={run} onAgain={onRestart} onExit={onExit} />}</AnimatePresence>
+      {sheet === "album" && <AlbumSheet owned={profile.album} onClose={() => setSheet(null)} />}
     </div>
   );
 }

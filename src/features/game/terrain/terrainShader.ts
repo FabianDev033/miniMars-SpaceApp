@@ -5,6 +5,8 @@
  * fondo, sombras del sol bajo y polvo hacia el horizonte. Donde no hay datos
  * (niebla) se tiñe de lila.
  *
+ * Con `uTime` pasan sombras de nubes y polvo rasante, así el suelo se ve vivo.
+ *
  * El retro es el mismo del home: canvas a baja resolución + dithering Bayer.
  */
 
@@ -20,6 +22,7 @@ uniform vec2 uView;
 uniform vec3 uCam; // cx, horizonte, foco (px CSS)
 uniform float uCamD;
 uniform float uDither;
+uniform float uTime;
 uniform vec4 uFog[${MAX_FOG}];
 
 const float CAMH = 0.65, PI = 3.14159265;
@@ -72,13 +75,19 @@ void main(){
     alb = mix(alb, light, cr * 0.8);
     col = alb * (0.07 + 1.0 * lam * (0.25 + 0.75 * sh));
     col += LILAC * 0.025 * nn.y;
+    // Sombras de nubes de polvo que viajan con el viento y polvo rasante.
+    float cs = fbm(p.xz * 0.22 + vec2(uTime * 0.05, uTime * 0.018));
+    col *= 0.74 + 0.36 * smoothstep(0.32, 0.68, cs);
+    float gust = fbm(vec2(p.x * 0.9 - uTime * 0.35, p.z * 2.2 + uTime * 0.05));
+    col = mix(col, vec3(0.55, 0.33, 0.24), smoothstep(0.55, 0.85, gust) * 0.18 * smoothstep(1.0, 6.0, t));
     for (int i = 0; i < ${MAX_FOG}; i++){
       vec2 fd = (p.xz - uFog[i].xy) * vec2(1.0, 1.6);
       float fk = exp(-dot(fd, fd) / 0.09) * uFog[i].z;
       col = mix(col, vec3(0.40, 0.38, 0.52), clamp(fk * 0.75, 0.0, 0.75));
     }
     float fog = 1.0 - exp(-t * 0.028);
-    col = mix(col, vec3(0.30, 0.17, 0.16), fog * 0.9);
+    float haze = 0.85 + 0.3 * fbm(vec2(px.x * 0.004 - uTime * 0.03, px.y * 0.012));
+    col = mix(col, vec3(0.30, 0.17, 0.16) * haze, fog * 0.9);
   } else {
     float up = clamp((uCam.y + 30.0 - px.y) / (uView.y * 0.29), 0.0, 1.0);
     col = mix(vec3(0.27, 0.15, 0.15), VOID, pow(up, 0.55));

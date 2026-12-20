@@ -1,8 +1,30 @@
 import { describe, expect, it } from "vitest";
-import { acknowledge, choices, moveTo, resolve, returnCost, returnToBase, startRun, summarize } from "./engine";
+import { type RunState, bank, canBank, canRoll, choices, leaveStop, moveTo, returnCost, returnToBase, roll, startRun, summarize } from "./engine";
 import { MIDDLE_LAYERS, generateMap } from "./map";
-import { chanceAtLeast, makeRng } from "./rng";
-import { RESERVE_MIN, TANK_MIN } from "./rules";
+import { makeRng } from "./rng";
+import { FACES, KINDS, MISSION_BONUS, TANK, mysteryDie } from "./rules";
+
+const POOL = { comun: ["c1", "c2"], rara: ["r1"], epica: ["e1"], legendaria: ["l1"] };
+
+/** Lleva la salida a una parada del tipo pedido (o null si el mapa no la tiene). */
+function goTo(seed: number, kind: string) {
+  let s = startRun(seed);
+  for (let guard = 0; guard < 6; guard++) {
+    const target = choices(s).find((n) => n.kind === kind);
+    if (target) return moveTo(s, target.id);
+    const next = choices(s)[0];
+    if (!next) return null;
+    s = moveTo(s, next.id);
+    if (s.status === "stop") s = { ...s, status: "map", roll: null };
+  }
+  return null;
+}
+
+/** Fuerza una cara en la parada actual reemplazando el dado. */
+const withDie = (s: RunState, face: keyof typeof FACES): RunState => ({
+  ...s,
+  map: { ...s.map, nodes: { ...s.map.nodes, [s.at]: { ...s.map.nodes[s.at]!, die: Array(6).fill(face) } } },
+});
 
 describe("rng", () => {
   it("con la misma semilla da la misma secuencia", () => {
@@ -10,103 +32,163 @@ describe("rng", () => {
     const b = makeRng(42);
     expect([a.next(), a.next(), a.next()]).toEqual([b.next(), b.next(), b.next()]);
   });
-
-  it("calcula bien la probabilidad de 2d6", () => {
-    expect(chanceAtLeast(2, 0)).toBe(1);
-    expect(chanceAtLeast(12, 0)).toBeCloseTo(1 / 36);
-    expect(chanceAtLeast(7, 0)).toBeCloseTo(21 / 36);
-    expect(chanceAtLeast(8, 1)).toBeCloseTo(21 / 36);
-  });
 });
 
 describe("generateMap", () => {
-  it("arma base, capas intermedias de 2 o 3 y objetivo, todo conectado", () => {
-    for (let seed = 1; seed <= 50; seed++) {
+  it("arma base, 3 capas de 2 balizas distintas y la cresta grande, todo conectado", () => {
+    for (let seed = 1; seed <= 60; seed++) {
       const map = generateMap(makeRng(seed));
       expect(map.layers).toHaveLength(MIDDLE_LAYERS + 2);
       for (let l = 1; l <= MIDDLE_LAYERS; l++) {
-        expect(map.layers[l]!.length).toBeGreaterThanOrEqual(2);
-        expect(map.layers[l]!.length).toBeLessThanOrEqual(3);
+        const [a, b] = map.layers[l]!.map((id) => map.nodes[id]!.kind);
+        expect(map.layers[l]).toHaveLength(2);
+        expect(a).not.toBe(b);
       }
-      // Todo lugar tiene salida (menos el objetivo) y llegada (menos la base).
-      for (const node of Object.values(map.nodes)) {
-        if (node.kind !== "objetivo") expect(node.next.length).toBeGreaterThan(0);
-        if (node.kind !== "base") {
-          const reached = Object.values(map.nodes).some((n) => n.next.includes(node.id));
-          expect(reached).toBe(true);
-        }
+      expect(map.layers[1]!.some((id) => map.nodes[id]!.kind === "niebla")).toBe(false);
+      expect(Object.values(map.nodes).filter((n) => n.kind === "refugio").length).toBeLessThanOrEqual(1);
+      expect(map.nodes[map.goalId]!.kind).toBe("objetivo");
+      for (const n of Object.values(map.nodes)) {
+        if (n.id !== map.goalId) expect(n.next.length).toBeGreaterThan(0);
+        if (n.kind !== "base" && n.kind !== "refugio") expect(n.die).toHaveLength(6);
       }
-      const refuges = Object.values(map.nodes).filter((n) => n.kind === "refugio");
-      expect(refuges.length).toBeLessThanOrEqual(1);
     }
   });
 });
 
-/** Juega eligiendo siempre la primera opción y el primer camino. */
-function playFirst(seed: number) {
-  let s = startRun(seed);
-  let guard = 0;
-  while (s.status === "exploring" || s.status === "event") {
-    if (guard++ > 50) throw new Error("no termina");
-    if (s.status === "event") {
-      s = resolve(s, s.event!.options[0]!.id);
-      if (s.status === "event") s = acknowledge(s);
-      continue;
+describe("mysteryDie", () => {
+  it("tiene 2 o 3 polvos, un ×2 y premios en las demás caras", () => {
+    for (let seed = 1; seed <= 40; seed++) {
+      const die = mysteryDie(makeRng(seed));
+      const booms = die.filter((f) => f === "boom").length;
+      expect(die).toHaveLength(6);
+      expect(booms).toBeGreaterThanOrEqual(2);
+      expect(booms).toBeLessThanOrEqual(3);
+      expect(die.filter((f) => f === "x2")).toHaveLength(1);
+      expect(die.every((f) => f === "boom" || f === "x2" || FACES[f].stars >= 2)).toBe(true);
     }
-    const next = choices(s);
-    s = next.length > 0 ? moveTo(s, next[0]!.id) : returnToBase(s);
-  }
-  return s;
-}
+  });
+});
 
-describe("una salida", () => {
-  it("arranca en la base con el tanque lleno", () => {
+describe("salida", () => {
+  it("arranca con el tanque lleno en la base", () => {
     const s = startRun(7);
-    expect(s.at).toBe(s.map.baseId);
-    expect(s.o2).toBe(TANK_MIN);
+    expect(s.o2).toBe(TANK);
+    expect(s.status).toBe("map");
     expect(returnCost(s)).toBe(0);
-    expect(choices(s).length).toBeGreaterThanOrEqual(2);
+    expect(choices(s)).toHaveLength(2);
   });
 
-  it("caminar gasta oxígeno y aumenta lo que cuesta volver", () => {
-    const s0 = startRun(7);
-    const target = choices(s0)[0]!;
-    const s1 = moveTo(s0, target.id);
-    expect(s1.o2).toBe(TANK_MIN - target.walk);
-    expect(returnCost(s1)).toBeGreaterThan(0);
-    expect(s1.status).toBe("event");
+  it("caminar gasta una burbuja y volver cuesta un paso por baliza", () => {
+    const s0 = startRun(3);
+    const s1 = moveTo(s0, choices(s0)[0]!.id);
+    expect(s1.o2).toBe(TANK - 1);
+    expect(returnCost(s1)).toBe(1);
   });
 
-  it("no deja moverse a un lugar que no está conectado", () => {
-    const s0 = startRun(7);
-    expect(moveTo(s0, s0.map.goalId)).toBe(s0);
+  it("no deja ir a un lugar que no está conectado", () => {
+    const s = startRun(3);
+    expect(moveTo(s, s.map.goalId)).toBe(s);
   });
 
-  it("es determinista: misma semilla, mismo final", () => {
-    expect(playFirst(123)).toEqual(playFirst(123));
+  it("en una parada hay que tirar antes de guardar", () => {
+    const s = goTo(5, "cresta")!;
+    expect(s.status).toBe("stop");
+    expect(canRoll(s)).toBe(true);
+    expect(canBank(s)).toBe(false);
+    expect(bank(s)).toBe(s);
   });
 
-  it("siempre termina, volviendo o rescatado", () => {
-    for (let seed = 1; seed <= 100; seed++) {
-      const end = playFirst(seed);
-      expect(["returned", "rescued"]).toContain(end.status);
-      expect(end.o2).toBeGreaterThanOrEqual(0);
+  it("las estrellas se acumulan en la parada y van a la mochila al guardar", () => {
+    let s = withDie(goTo(5, "cresta")!, "star2");
+    s = roll(s);
+    s = roll(s);
+    expect(s.pot).toBe(4);
+    s = bank(s);
+    expect(s.bag).toBe(4);
+    expect(s.pot).toBe(0);
+    expect(s.status).toBe("map");
+  });
+
+  it("el polvo borra lo de la parada pero no la mochila", () => {
+    let s = withDie(goTo(5, "cresta")!, "star3");
+    s = { ...roll(s), bag: 5 };
+    s = roll(withDie(s, "boom"));
+    expect(s.pot).toBe(0);
+    expect(s.lost).toBe(3);
+    expect(s.bag).toBe(5);
+    expect(canRoll(s)).toBe(false);
+    expect(canBank(s)).toBe(false);
+    expect(leaveStop(s).status).toBe("map");
+  });
+
+  it("el resbalón gasta una burbuja y el ×2 duplica la parada", () => {
+    let s = withDie(goTo(5, "cresta")!, "oops");
+    const before = s.o2;
+    s = roll(s);
+    expect(s.o2).toBe(before - 1);
+    s = roll(withDie(s, "star3"));
+    s = roll(withDie(s, "x2"));
+    expect(s.pot).toBe(6);
+  });
+
+  it("la cara de foto da estrellas y una foto nueva de la rareza de la baliza", () => {
+    let s = withDie(goTo(5, "cresta")!, "photo");
+    s = roll(s, { photoPool: POOL, owned: ["c1"] });
+    expect(s.pot).toBe(FACES.photo.stars);
+    expect(s.photos).toEqual(["c2"]);
+  });
+
+  it("recuerda qué caras del dado tapado ya se vieron", () => {
+    for (let seed = 1; seed < 80; seed++) {
+      const s = goTo(seed, "niebla");
+      if (!s) continue;
+      expect(KINDS.niebla.hidden).toBe(true);
+      const after = roll(s);
+      expect(after.seen[s.at]).toEqual([after.roll!.index]);
+      return;
     }
+    throw new Error("ningún mapa tuvo niebla");
   });
 
-  it("si te rescatan perdés las muestras", () => {
-    let s = startRun(3);
-    s = { ...s, o2: 5 };
-    const target = choices(s).find((n) => n.walk >= 5)!;
-    const end = moveTo({ ...s, samples: 4 }, target.id);
-    expect(end.status).toBe("rescued");
-    expect(end.samples).toBe(0);
-    expect(summarize(end).kind).toBe("rescatado");
+  it("el refugio recarga burbujas sin pasar del tanque", () => {
+    for (let seed = 1; seed < 120; seed++) {
+      let s = startRun(seed);
+      s = moveTo(s, choices(s)[0]!.id);
+      s = { ...s, status: "map", roll: null, o2: 4 };
+      const refuge = choices(s).find((n) => n.kind === "refugio");
+      if (!refuge) continue;
+      s = moveTo(s, refuge.id);
+      expect(s.status).toBe("map");
+      expect(s.o2).toBe(6);
+      return;
+    }
+    throw new Error("ningún mapa tuvo refugio en la capa 2");
   });
 
-  it("volver con reserva y objetivo es misión cumplida", () => {
-    const s = { ...startRun(9), status: "returned" as const, objective: true, o2: RESERVE_MIN + 10 };
-    expect(summarize(s).kind).toBe("cumplida");
-    expect(summarize({ ...s, o2: RESERVE_MIN - 1 }).kind).toBe("justo");
+  it("volver a tiempo guarda las estrellas; misión suma el bonus", () => {
+    let s = goTo(5, "cresta")!;
+    s = bank({ ...withDie(s, "star"), roll: { index: 0, face: "star" }, pot: 2 });
+    const back = returnToBase(s);
+    expect(back.status).toBe("returned");
+    expect(back.o2).toBe(s.o2 - 1);
+    expect(summarize(back)).toMatchObject({ kind: "volviste", stars: 2 });
+    expect(summarize({ ...back, mission: true }).stars).toBe(2 + MISSION_BONUS);
+  });
+
+  it("sin aire para volver te rescatan: se pierden las estrellas, no las fotos", () => {
+    let s = goTo(5, "cresta")!;
+    s = bank({ ...s, roll: { index: 0, face: "star" }, pot: 3, photos: ["c1"] });
+    s = { ...s, o2: 0 };
+    const r = returnToBase(s);
+    expect(r.status).toBe("rescued");
+    expect(r.bag).toBe(0);
+    expect(r.photos).toEqual(["c1"]);
+    expect(summarize(r)).toEqual({ kind: "rescatado", stars: 0, medals: 0 });
+  });
+
+  it("quedarse sin burbujas con un resbalón termina en rescate", () => {
+    let s = withDie(goTo(5, "cresta")!, "oops");
+    s = roll({ ...s, o2: 1 });
+    expect(s.status).toBe("rescued");
   });
 });
