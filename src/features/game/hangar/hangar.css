@@ -11,7 +11,10 @@
 .hgr .hg-cred b, .hgr .cred b { display: flex; align-items: center; gap: 8px; justify-content: flex-end; font: 600 28px var(--font-display, Sora), sans-serif; line-height: 1; }
 .hgr .hg-cred b svg, .hgr .cred b svg { color: var(--hg-gold); }
 .hgr .hg-cred small, .hgr .cred small { font-size: 12px; color: var(--hg-muted); }
-.hgr.focus .hg-cred { opacity: 0; }
+.hgr.focus .hg-cred { opacity: 0; pointer-events: none; }
+.hgr .hg-album { position: relative; margin-top: 14px; margin-left: auto; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 14px; border-radius: 10px; border: 1px solid #343852; background: rgba(11, 14, 23, 0.85); color: var(--hg-soft); font-size: 14px; }
+.hgr .hg-album:hover { border-color: #a59ed0; color: #eceaf4; }
+.hgr .hg-album i { position: absolute; top: 6px; right: 6px; width: 7px; height: 7px; border-radius: 50%; background: #9fcbc4; }
 .hgr .hot { position: absolute; left: 0; top: 0; margin: -28px 0 0 -70px; width: 140px; display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 8px 10px; border-radius: 12px; border: 1px solid var(--hg-line2); background: rgba(10, 12, 22, 0.78); transition: border-color 0.15s, background 0.15s, opacity 0.3s; }
 .hgr .hot::after { content: ""; position: absolute; left: 50%; bottom: -7px; width: 1px; height: 7px; background: var(--hg-line2); }
 .hgr .hot b { font: 600 14px var(--font-display, Sora), sans-serif; }

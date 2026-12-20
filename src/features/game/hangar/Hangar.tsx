@@ -3,10 +3,12 @@
 import { useReducedMotion } from "framer-motion";
 import { useEffect, useRef, useState } from "react";
 import { MAX_LEVEL, type Progress, TRIPS, UPGRADES, type UpgradeId, buy, canBuy } from "~/domain/game/progress";
+import { Album } from "../Album";
 import { type Mood, pick } from "../hints";
 import { Icon } from "../icons";
 import { EYES } from "../RoverBubble";
 import { sfx } from "../sfx";
+import { useProfile } from "../useProfile";
 import { type Focus, TAGS, project, useHangarGl } from "./useHangarGl";
 import "./hangar.css";
 
@@ -58,6 +60,10 @@ export function Hangar({ progress: p, onChange, onStart, onExit, webgl }: Props)
     mood: "ok",
   }));
   const back = useRef<HTMLButtonElement>(null);
+  const { profile, update } = useProfile();
+  const [album, setAlbum] = useState(false);
+  const albumOpen = useRef(false);
+  albumOpen.current = album;
   const go = useRef<HTMLButtonElement>(null);
 
   useHangarGl({
@@ -88,7 +94,7 @@ export function Hangar({ progress: p, onChange, onStart, onExit, webgl }: Props)
   useEffect(() => {
     (focus ? back : go).current?.focus({ preventScroll: true });
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && focus) open(0);
+      if (e.key === "Escape" && focus && !albumOpen.current) open(0);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -141,6 +147,11 @@ export function Hangar({ progress: p, onChange, onStart, onExit, webgl }: Props)
           {p.credits}
         </b>
         <small>créditos de misión</small>
+        <button type="button" className="hg-album" onClick={() => setAlbum(true)} tabIndex={focus ? -1 : 0} aria-label={`Álbum, ${profile.album.length} fotos${profile.fresh.length ? ", hay nuevas" : ""}`}>
+          <Icon name="photo" size={18} />
+          Álbum · {profile.album.length}
+          {profile.fresh.length > 0 && <i aria-hidden />}
+        </button>
       </div>
 
       {([1, 2] as const).map((f, i) => (
@@ -280,6 +291,7 @@ export function Hangar({ progress: p, onChange, onStart, onExit, webgl }: Props)
           </button>
         </div>
       </section>
+      {album && <Album profile={profile} onSeen={(id) => update((q) => ({ ...q, fresh: q.fresh.filter((f) => f !== id) }))} onClose={() => setAlbum(false)} />}
     </div>
   );
 }
